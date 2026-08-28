@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Dataset caches and model weights: re-downloaded on demand, far too big to track.
+data/
+*.pt
+*.pth
+*.safetensors
+
+# Contour PNGs are regenerated from the grid CSVs in seconds:
+#   python experiments/plot_underdetermination.py --in <dir>
+# The CSVs themselves ARE tracked -- they cost ~90 GPU-minutes.
+output/**/*.png
+
+# Scratch
+*.tmp
+.DS_Store
