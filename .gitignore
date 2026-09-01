@@ -7,7 +7,9 @@ venv/
 .ipynb_checkpoints/
 
 # Dataset caches and model weights: re-downloaded on demand, far too big to track.
-data/
+# Anchored: a bare `data/` also matches the SOURCE package tailgen/data/ and
+# silently excluded the dataset registry from the repo.
+/data/
 *.pt
 *.pth
 *.safetensors
@@ -16,6 +18,11 @@ data/
 #   python experiments/plot_underdetermination.py --in <dir>
 # The CSVs themselves ARE tracked -- they cost ~90 GPU-minutes.
 output/**/*.png
+
+# Feature caches: hours of GPU to build, hundreds of MB, fully reproducible
+# from scripts/build_caches.sh. Logs likewise.
+/cache/
+/logs/
 
 # Scratch
 *.tmp

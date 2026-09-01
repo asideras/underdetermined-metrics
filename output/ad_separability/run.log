@@ -1,0 +1,47 @@
+[B] materialised 5000+500+250 images, 11 degradation levels (44s)
+[B/clip] 11 levels x 9 scorers, dim=512 (106s)
+[B/inception] 11 levels x 9 scorers, dim=2048 (324s)
+[B/dinov2] 11 levels x 9 scorers, dim=1024 (554s)
+[C] materialised 5000+500+250 images, 11 degradation levels (595s)
+[C/clip] 11 levels x 9 scorers, dim=512 (653s)
+[C/inception] 11 levels x 9 scorers, dim=2048 (872s)
+[C/dinov2] 11 levels x 9 scorers, dim=1024 (1100s)
+[D] materialised 5000+500+250 images, 11 degradation levels (1138s)
+[D/clip] 11 levels x 9 scorers, dim=512 (1203s)
+[D/inception] 11 levels x 9 scorers, dim=2048 (1430s)
+[D/dinov2] 11 levels x 9 scorers, dim=1024 (1655s)
+
+AUROC at delta=0%   (5000 train, 500+500 test)
+
+backbone              clip               dinov2               inception              
+scenario                 B      C      D      B      C      D         B      C      D
+scorer                                                                               
+kNN (k=5)            0.988  0.701  0.593  1.000  0.458  0.625     1.000  0.459  0.522
+Mahalanobis          0.989  0.549  0.490  1.000  0.463  0.511     0.999  0.480  0.496
+LOF                  0.951  0.696  0.580  0.992  0.597  0.607     0.999  0.525  0.511
+iForest              0.959  0.579  0.476  0.863  0.437  0.468     0.998  0.450  0.466
+OCSVM (RBF)          0.950  0.585  0.481  1.000  0.479  0.434     1.000  0.457  0.463
+PCA recon            0.989  0.524  0.491  1.000  0.462  0.504     1.000  0.480  0.489
+ECOD                 0.824  0.512  0.462  0.907  0.424  0.445     0.975  0.427  0.457
+COPOD                0.896  0.514  0.481  0.950  0.420  0.457     0.988  0.442  0.460
+LogReg (supervised)  1.000  0.967  0.640  1.000  0.891  0.672     1.000  0.887  0.589
+
+AUROC at delta=5%   (5000 train, 500+500 test)
+
+backbone              clip               dinov2               inception              
+scenario                 B      C      D      B      C      D         B      C      D
+scorer                                                                               
+kNN (k=5)            0.980  0.562  0.001  1.000  0.309  0.000     0.998  0.273  0.007
+Mahalanobis          0.992  0.359  0.000  1.000  0.277  0.000     0.997  0.284  0.001
+LOF                  0.910  0.578  0.002  0.925  0.463  0.000     0.991  0.373  0.002
+iForest              0.976  0.589  0.007  0.817  0.350  0.000     0.986  0.316  0.043
+OCSVM (RBF)          0.970  0.618  0.004  0.998  0.428  0.000     0.997  0.455  0.004
+PCA recon            0.991  0.334  0.000  1.000  0.299  0.000     0.997  0.297  0.002
+ECOD                 0.876  0.586  0.031  0.915  0.359  0.000     0.959  0.411  0.052
+COPOD                0.920  0.605  0.011  0.960  0.338  0.000     0.938  0.324  0.061
+LogReg (supervised)  1.000  0.970  0.917  1.000  0.912  0.421     1.000  0.918  0.324
+
+-> /home/andreasideras/research_ideas/tail_gen_eval/output/ad_separability/ad_clip_inception_dinov2.csv
+-> /home/andreasideras/research_ideas/tail_gen_eval/output/ad_separability/ad_separability_clip.png
+-> /home/andreasideras/research_ideas/tail_gen_eval/output/ad_separability/ad_separability_inception.png
+-> /home/andreasideras/research_ideas/tail_gen_eval/output/ad_separability/ad_separability_dinov2.png

@@ -97,7 +97,7 @@ def scenario_figure(scenario: str, args) -> str:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--scenarios", nargs="+", default=["A", "B", "C"])
+    p.add_argument("--scenarios", nargs="+", default=["ood-faces", "ood-scenes", "attribute-bald", "count-shapes"])
     p.add_argument("--deltas", type=float, nargs="+", default=[0.0, 1.0, 2.0, 4.0, 6.0, 8.0])
     p.add_argument("--n_examples", type=int, default=4)
     p.add_argument("--offset", type=int, default=0)

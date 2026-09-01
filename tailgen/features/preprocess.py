@@ -35,8 +35,8 @@ class CanonicalResize:
     a centre crop -- the standard LSUN recipe used by DDPM, ADM/guided-diffusion
     and StyleGAN. For an already-square image it is *exactly* a plain resize,
     because the crop is then a no-op; so this single rule is correct for square
-    datasets (CelebA-HQ, AFHQ, CIFAR-10, SVHN) and for variable-shape ones
-    (LSUN) alike, and needs no per-scenario branching.
+    datasets (CelebA-HQ, AFHQ) and for variable-shape ones (LSUN) alike, and
+    needs no per-scenario branching.
 
     Mode ``"stretch"`` resizes to ``size x size`` ignoring aspect ratio. It
     distorts non-square images and exists only for ablations; do not use it as
@@ -108,7 +108,37 @@ def build_transform(
 
 # Native inlier resolution per scenario -- the canonical size everything in that
 # scenario (inlier, OOD, generated samples) is resized to.
-CANONICAL_SIZES: dict[str, int] = {"A": 256, "B": 256, "C": 32}
+#
+# The attribute-* scenarios are CelebA's aligned 178x218 crops. 218 is the LONG side: canonicalising
+# to it upsamples the width and leaves the height untouched, so nothing about
+# the frame is thrown away -- see CANONICAL_MODES for why that matters here.
+CANONICAL_SIZES: dict[str, int] = {
+    "ood-faces": 256, "ood-scenes": 256, "attribute-bald": 218,
+    "attribute-glasses": 218, "count-shapes": 256,
+}
+
+
+# Canonicalisation mode per scenario; anything unlisted uses "crop".
+#
+# The attribute-* scenarios are the exception to the "crop" default, and deliberately so. The centre
+# crop of a 178x218 CelebA frame drops the top 11% of the height, which is the
+# crown of the head -- precisely the region that separates the two pools, and
+# also where the haired pool carries its hair volume. Cropping would weaken the
+# held-out attribute on both sides for no reason other than the frame's aspect
+# ratio.
+#
+# The docstring of CanonicalResize warns against "stretch" because an
+# anisotropic distortion applied to one dataset and not another correlates with
+# the dataset label and becomes a shortcut cue. That argument does not reach
+# the attribute-* scenarios: both pools are rows of ONE source, every image is 178x218, so the
+# stretch is a fixed class-independent map. It cannot carry label information.
+CANONICAL_MODES: dict[str, str] = {"attribute-bald": "stretch",
+                                   "attribute-glasses": "stretch"}
+
+
+def canonical_mode_for(scenario: str, override: Optional[str] = None) -> str:
+    """The canonicalisation mode for a scenario, unless the caller forces one."""
+    return override or CANONICAL_MODES.get(scenario, "crop")
 
 
 # ---------------------------------------------------------------------------

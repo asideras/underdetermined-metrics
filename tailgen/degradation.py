@@ -71,7 +71,7 @@ def gaussian_kernel_l2(sigma: float, kernel_size: Optional[int] = None) -> float
 
     Uses the real, truncated, renormalised kernel rather than the continuous
     approximation ``1/(2*sigma*sqrt(pi))``, so the conversion stays exact for
-    the small sigma of a 32x32 scenario where truncation actually bites.
+    a small sigma, where truncation actually bites.
     """
     k = kernel_size or _kernel_size(sigma)
     half = (k - 1) * 0.5

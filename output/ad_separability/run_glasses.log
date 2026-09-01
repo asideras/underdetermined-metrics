@@ -1,0 +1,39 @@
+[attribute-glasses] materialised 5000+500+250 images, 11 degradation levels (40s)
+[attribute-glasses/clip] 11 levels x 9 scorers, dim=512 (102s)
+[attribute-glasses/inception] 11 levels x 9 scorers, dim=2048 (320s)
+[attribute-glasses/dinov2] 11 levels x 9 scorers, dim=1024 (538s)
+
+AUROC at delta=0%   (5000 train, 500+500 test)
+
+backbone                         clip            dinov2         inception
+scenario            attribute-glasses attribute-glasses attribute-glasses
+scorer                                                                   
+kNN (k=5)                       0.654             0.552             0.521
+Mahalanobis                     0.690             0.598             0.542
+LOF                             0.670             0.604             0.576
+iForest                         0.614             0.515             0.507
+OCSVM (RBF)                     0.612             0.621             0.570
+PCA recon                       0.740             0.589             0.554
+ECOD                            0.555             0.528             0.527
+COPOD                           0.554             0.507             0.512
+LogReg (supervised)             0.989             0.976             0.919
+
+AUROC at delta=5%   (5000 train, 500+500 test)
+
+backbone                         clip            dinov2         inception
+scenario            attribute-glasses attribute-glasses attribute-glasses
+scorer                                                                   
+kNN (k=5)                       0.492             0.399             0.356
+Mahalanobis                     0.533             0.411             0.360
+LOF                             0.551             0.474             0.440
+iForest                         0.622             0.457             0.370
+OCSVM (RBF)                     0.630             0.594             0.517
+PCA recon                       0.617             0.437             0.400
+ECOD                            0.613             0.478             0.482
+COPOD                           0.613             0.438             0.386
+LogReg (supervised)             0.990             0.982             0.923
+
+-> output/ad_separability/_g/ad_clip_inception_dinov2.csv
+-> output/ad_separability/_g/ad_separability_clip.png
+-> output/ad_separability/_g/ad_separability_inception.png
+-> output/ad_separability/_g/ad_separability_dinov2.png

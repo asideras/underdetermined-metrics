@@ -1,8 +1,7 @@
 {
   "scenarios": [
-    "A",
-    "B",
-    "C"
+    "ood-faces",
+    "ood-scenes"
   ],
   "backbones": [
     "inception",

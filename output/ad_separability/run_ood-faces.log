@@ -1,0 +1,39 @@
+[A] materialised 5000+500+250 images, 11 degradation levels (45s)
+[A/clip] 11 levels x 9 scorers, dim=512 (106s)
+[A/inception] 11 levels x 9 scorers, dim=2048 (323s)
+[A/dinov2] 11 levels x 9 scorers, dim=1024 (553s)
+
+AUROC at delta=0%   (5000 train, 500+500 test)
+
+backbone              clip dinov2 inception
+scenario                 A      A         A
+scorer                                     
+kNN (k=5)            0.985  1.000     1.000
+Mahalanobis          0.998  1.000     1.000
+LOF                  0.996  0.999     0.998
+iForest              0.798  0.998     0.997
+OCSVM (RBF)          0.808  1.000     0.999
+PCA recon            0.996  1.000     1.000
+ECOD                 0.532  1.000     0.991
+COPOD                0.608  1.000     0.998
+LogReg (supervised)  1.000  1.000     1.000
+
+AUROC at delta=5%   (5000 train, 500+500 test)
+
+backbone              clip dinov2 inception
+scenario                 A      A         A
+scorer                                     
+kNN (k=5)            0.989  1.000     1.000
+Mahalanobis          0.998  1.000     1.000
+LOF                  0.997  0.999     0.998
+iForest              0.835  0.997     0.998
+OCSVM (RBF)          0.887  1.000     1.000
+PCA recon            0.998  1.000     1.000
+ECOD                 0.652  1.000     0.994
+COPOD                0.700  1.000     0.996
+LogReg (supervised)  1.000  1.000     1.000
+
+-> output/ad_separability/_a/ad_clip_inception_dinov2.csv
+-> output/ad_separability/_a/ad_separability_clip.png
+-> output/ad_separability/_a/ad_separability_inception.png
+-> output/ad_separability/_a/ad_separability_dinov2.png

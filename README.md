@@ -12,20 +12,19 @@ each item is a raw `PIL.Image` (converted to RGB, nothing else). Attach a
 
 | Pair | Inlier | OOD injection |
 |------|--------|---------------|
-| A | `celeba-hq-256` (`korexyz/celeba-hq-256x256`) | `afhq` (`huggan/AFHQ`) |
-| B | `lsun-church` (`tglcourse/lsun_church_train`) | `lsun-bedroom` (`pcuenq/lsun-bedrooms`) |
-| C | `cifar10` (torchvision) | `svhn` (torchvision) |
+| `ood-faces` | `celeba-hq-256` (`korexyz/celeba-hq-256x256`) | `afhq` (`huggan/AFHQ`) |
+| `ood-scenes` | `lsun-church` (`tglcourse/lsun_church_train`) | `lsun-bedroom` (`pcuenq/lsun-bedrooms`) |
+| `attribute-bald` | `celeba-male-haired` (`tpremoli/CelebA-attrs`) | `celeba-male-bald` (same source, held-out attribute) |
 
 ### Usage
 
 ```python
-from tailgen.data import get_dataset, get_pair, make_loader
+from tailgen.data import get_dataset, get_pair
 
-inlier, ood = get_pair("A", split="train")
+inlier, ood = get_pair("ood-faces", split="train")
 img = inlier[0]                      # PIL.Image, 256x256, RGB
 
-ds = get_dataset("cifar10", split="test")
-loader = make_loader(ds, batch_size=64)   # yields lists of PIL images
+ds = get_dataset("celeba-male-bald", split="train")
 ```
 
 Splits are resolved per repo: a requested split that a repo does not publish
@@ -57,7 +56,8 @@ Datasets within a scenario have different native sizes and shapes (CelebA-HQ
 256x256, AFHQ 512x512, LSUN variable with a 256 short side). Every image is
 first brought to one canonical resolution -- the inlier's native size -- so
 inlier, OOD and generated samples all reach the backbone the same way.
-Defaults: A 256, B 256, C 32.
+Defaults: `ood-faces` 256, `ood-scenes` 256, `attribute-bald` 218,
+`attribute-glasses` 218, `count-shapes` 256.
 
 The rule is `mode="crop"`: resize the short side to the canonical size, then
 centre-crop to square. This is the standard LSUN recipe (DDPM, ADM/guided-
@@ -66,45 +66,47 @@ image the crop is a no-op and the operation reduces exactly to a plain resize:
 
 | Scenario | Effect of canonicalisation |
 |---|---|
-| A | CelebA-HQ 256x256: no-op. AFHQ 512x512: bicubic downsample to 256. |
-| B | LSUN short side is already exactly 256, so this is a **pure centre crop, no interpolation at all**. |
-| C | CIFAR-10 / SVHN are both 32x32: no-op. |
+| `ood-faces` | CelebA-HQ 256x256: no-op. AFHQ 512x512: bicubic downsample to 256. |
+| `ood-scenes` | LSUN short side is already exactly 256, so this is a **pure centre crop, no interpolation at all**. |
+| `attribute-bald` | CelebA 178x218: `mode="stretch"` to 218, see below. |
+| `attribute-glasses` | CelebA 178x218: `mode="stretch"` to 218, same as its sibling. |
+| `count-shapes` | rendered square at 256: no-op. |
 
-`mode="stretch"` (resize to NxN ignoring aspect ratio) exists only for
-ablations. It distorts non-square images, and distortion applied to one dataset
-and not another correlates with the dataset label -- a shortcut cue, not a
-distribution difference.
+`mode="stretch"` distorts non-square images, and a distortion applied to one
+dataset and not another correlates with the dataset label -- a shortcut cue, not
+a distribution difference. That argument does not reach the `attribute-*`
+scenarios: both pools there are rows of ONE source and every image is 178x218,
+so the stretch is a fixed class-independent map and cannot carry label
+information. It is used there because the centre crop of a 178x218 frame drops
+the top 11% of the height -- the crown of the head, which is exactly the region
+the held-out attribute lives in.
 
 Two residual asymmetries are worth reporting rather than hiding. In A, AFHQ
 reaches the backbone via 512->256->299 while CelebA goes 256->299, so AFHQ
 carries one extra antialiased downsample; the `korexyz` repo ships CelebA-HQ
 already at 256, so there is no higher-resolution original to equalise against.
-In B, the centre crop retains 75.1% of church area vs 74.4% of bedroom area at
-the median -- small enough to ignore, but measured rather than assumed.
+In `ood-scenes`, LSUN frames vary in aspect ratio, so the centre crop discards a
+different fraction of every image; over 1200 images per pool it retains
+71.5% +- 8.8% of church area against 72.2% +- 11.9% of bedroom area -- the same
+in the mean, so the crop carries no label information. Re-measure with
+`python experiments/preprocess_trace.py --survey 1200`.
 
 ### Usage
 
-```python
-import tailgen
+Everything runs through `experiments/`. Features are embedded once into a
+scenario cache and every metric is then scored off it:
 
-results = tailgen.evaluate_scenario("A", n_samples=10_000)
-print(tailgen.format_results(results))
+```bash
+./scripts/build_caches.sh     # once: image -> feature, all scenarios x backbones
+./scripts/sweep_grids.sh      # seconds: score the (alpha, delta) grid, plot it
 ```
 
-Or on arbitrary image sets (e.g. real vs. generated samples):
-
-```python
-from tailgen import compare_datasets
-results = compare_datasets(real_ds, generated_ds, canonical_size=256)
-```
-
-Features are cached as `.npy` under `$TAILGEN_FEATURE_CACHE`
-(default `~/.cache/tailgen/data/features`), keyed by dataset, split, backbone,
-canonical size and subsample seed.
+To add a metric, register it in `tailgen/metrics/registry.py` and re-run the
+sweep with `METRICS="fd prdc yourmetric"` -- no re-embedding.
 
 ## The underdetermination experiment
 
-`experiments/underdetermination.py` sweeps a 2-D grid of failure modes and
+`scripts/sweep_grids.sh` scores a 2-D grid of failure modes and
 scores each cell with the full metric battery; `experiments/plot_underdetermination.py`
 turns the resulting CSVs into iso-contour figures.
 
@@ -204,15 +206,15 @@ canonical resolution:
 
 | Scenario | $W$ | $\sigma$ (px) | $s$ at $\delta=2\%$ | $s$ at $\delta=4\%$ | $s$ at $\delta=8\%$ |
 |---|---|---|---|---|---|
-| A (CelebA-HQ / AFHQ) | 256 | 36.57 | 485.75 | 971.50 | 1943.00 |
-| B (LSUN church / bedroom) | 256 | 36.57 | 485.75 | 971.50 | 1943.00 |
-| C (CIFAR-10 / SVHN) | 32 | 4.57 | 7.69 | 15.39 | 30.77 |
+| `ood-faces` (CelebA-HQ / AFHQ) | 256 | 36.57 | 485.75 | 971.50 | 1943.00 |
+| `ood-scenes` (LSUN church / bedroom) | 256 | 36.57 | 485.75 | 971.50 | 1943.00 |
+| `attribute-bald` (CelebA haired / bald) | 218 | 31.14 | 352.04 | 704.08 | 1408.17 |
 
 Because $d$ is strictly linear in $s$, the conversion is exact and needs no
 search: one evaluation of $\lVert g\rVert_2$ fixes the whole scale. The actual
 truncated, renormalised discrete kernel is used rather than the continuous
-approximation $1/(2\sigma\sqrt{\pi})$, which matters at the small $\sigma$ of a
-32×32 scenario where truncation bites. Verified against Monte Carlo
+approximation $1/(2\sigma\sqrt{\pi})$, which matters wherever $\sigma$ is small
+enough for truncation to bite. Verified against Monte Carlo
 ($n = 1024$) to within **0.25%**. Every run writes
 `levels_<scenario>.csv` with the realised $\delta$ per level, so a mis-scaled
 axis is visible before the GPU time is spent.
@@ -283,7 +285,8 @@ GPU pulling from a shared queue -- so 3 scenarios on 2 GPUs runs 2 then 1, and 4
 scenarios on 2 GPUs runs 2 and 2.
 
 ```bash
-python experiments/underdetermination.py --n 10000
+./scripts/build_caches.sh          # once: image -> feature
+./scripts/sweep_grids.sh           # seconds: score the grid and plot it
 python experiments/plot_underdetermination.py --in ./output/underdetermination
 ```
 
