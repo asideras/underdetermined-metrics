@@ -294,3 +294,106 @@ Features are embedded once per (backbone, `delta`) and then sliced -- embedding
 is per-sample and stateless, so a slice of the features equals the features of
 the slice. That is `|backbones| . (|delta| + 2)` passes for the whole grid
 instead of `|backbones| . |alpha| . |delta|`.
+
+## Running your own method against the finished baselines
+
+Both experiments are complete for the competitive metrics (`fd`, `prdc`) and
+the AD battery. A candidate method has to be scored on **the same inputs**, and
+the baselines must not be recomputed while doing it -- re-running them costs
+minutes only to reproduce numbers that already exist, and gives a stray flag the
+chance to change them.
+
+Two runners do this. Neither writes to `output/underdetermination/` or
+`output/ad_separability/`; both copy the finished results forward and add
+columns/rows, and both refuse to proceed if the inputs do not line up.
+
+```bash
+./scripts/run_method.sh        # the (alpha, delta) grid    -> output/method/
+./scripts/run_method_ad.sh     # the separability study     -> output/method_ad/
+```
+
+### The method and its parameters
+
+The candidate is `over_rep` -- local over-representation S(x), aggregated by the
+plain mean of the top q. Both experiments read the same two knobs, passed as
+environment variables:
+
+| knob | default | meaning |
+|---|---|---|
+| `SCORE_K` | 50 | neighbourhood size k for S(x) |
+| `SCORE_Q` | 0.1 | tail fraction: the aggregator is the mean of the top q (grid only) |
+
+```bash
+SCORE_K=200 ./scripts/run_method.sh
+SCORE_K=200 ./scripts/run_method_ad.sh          # keep the two in step
+SCORE_K=100 SCORE_Q=0.2 ./scripts/run_method.sh
+```
+
+**Set `SCORE_K` the same in both**, or the AD study and the grid are measuring
+different statistics. The AD study puts k in the scorer's name
+(`S(x) over-representation (k=200)`), so two values of k merge into the finished
+CSV as distinct rows and plot side by side; the grid does not, so a second k
+overwrites the first unless you also change `OUT`.
+
+Why 50 and not PRDC's 5: S is a neighbourhood *fraction*, so k fixes its
+resolution. At k=5 it takes six distinct values and its null tail sits at 0.86,
+leaving 0.14 of headroom before saturation. Measured at delta=0 on
+`ood-faces`/CLIP, the alpha=0 -> 0.1 span is 0.15 at k=5 against 0.38 at k=50.
+
+Everything else is the usual sweep axis:
+
+```bash
+SCENARIOS=ood-faces BACKBONES=clip ./scripts/run_method.sh   # one slice
+METHODS="mymetric" ./scripts/run_method.sh                   # a different registry entry
+```
+
+To swap the method itself, register it in `tailgen/metrics/registry.py` and pass
+its name as `METHODS`; for the AD study, add it to `NEW_SCORERS` in
+`experiments/ad_separability.py` and pass `SCORERS`.
+
+The `(alpha, delta)` axes are read back **out of** `grid_<scenario>.csv` rather
+than restated on the command line -- restating them is how two runs silently
+stop being the same experiment. The merge then asserts, per scenario and
+backbone, that the method's cells agree with the finished run's on
+`scenario, alpha, delta_pct, n_inliers, n_anomalies, n_total`, that `s_in`
+agrees to round-off, that no cell came back without a value, and finally that
+the finished columns survived the round-trip byte for byte. Any of those
+failing is an error, not a warning.
+
+Outputs, under `output/method/`:
+
+| file | what it is |
+|---|---|
+| `grid_<scenario>.csv` | the finished grid plus `<backbone>_<method>` columns |
+| `<scenario>_overview.png` | the paper's figure, method appended rightmost |
+| `<method>_verticality.png` | **the summary**: verticality of every metric, all scenarios, candidate in colour |
+| `alpha_response_delta0.csv` | the delta=0 slice: how much of each metric's range is spent on alpha |
+| `<method>_contours.png` | the candidate's own iso-contours, scenario x backbone |
+| `method_vs_baseline.csv` | candidate vs the most vertical baseline in the same feature space |
+| `verticality.csv`, `iso_pairs.csv` | as in the main run |
+
+### The separability study
+
+```bash
+SCORERS="My detector" ./scripts/run_method_ad.sh
+```
+
+`--merge` carries every finished row through untouched and **errors** if the run
+would recompute one of them, so only the new detector is fitted. The eight
+baselines and the supervised ceiling stay exactly as they were measured.
+
+One thing to get right. The battery is fitted on L2-normalised, standardised
+features; the set-level metrics in `tailgen/metrics/` work on the **raw** cached
+features. A per-sample statistic lifted out of a metric therefore belongs in
+`RAW_VIEW`, or the AUROC reported here is not the statistic the grid computes.
+
+### A note on CSV float precision
+
+`pandas.read_csv` defaults to a fast float parser that is ~1 ULP lossy. That is
+invisible in a plot and fatal in a join: the finished grids carry `s_in` one ULP
+off the cache metadata for three delta levels, because the pipeline's own merge
+step read them with the default parser. Every merge here reads with
+`float_precision="round_trip"` and joins on exactly-representable keys only
+(`s_in` is checked to tolerance instead of joined on).
+`scripts/underdetermination.sh` now reads the same way, so it stops introducing
+the drift.

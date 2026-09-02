@@ -171,6 +171,68 @@ UNSUPERVISED = {
 }
 
 
+# ---------------------------------------------------------------------------
+# YOUR DETECTOR GOES HERE.
+#
+# Same interface as the battery above: fitted on the reference set alone,
+# returns X -> higher means more anomalous. Adding a name here and running with
+# ``--scorers "<name>" --merge <the finished csv>`` scores ONLY the new entry and
+# folds it into the completed results, so the eight baselines and the supervised
+# probe are not refitted and their numbers cannot move.
+#
+# ONE THING TO KNOW ABOUT PREPROCESSING. The battery is fitted on L2-normalised,
+# standardised features -- reasonable for a detector comparison, but NOT what the
+# set-level metrics see: tailgen/metrics/registry.py works on the raw cached
+# features. So a per-sample statistic taken straight out of a metric belongs in
+# RAW_VIEW, or the number here is not the statistic the grid actually computes.
+#
+# The shipped entry is exactly that case. TR_q's atypicality score is
+# s(y; Pr) = ||y - NN_k(y; Pr)||, a k-NN distance in raw feature space, so it
+# reuses fit_knn but sees the untransformed matrix. It is NOT a duplicate of the
+# "kNN (k=5)" row above: same statistic, different feature scaling, and the gap
+# between the two rows is what the standardisation is worth.
+# ---------------------------------------------------------------------------
+def fit_null_energy(X, k=50, r=20, device="cuda:0"):
+    """The candidate's per-sample score, S(x), fitted on the reference set.
+
+    One-sample: the k neighbours, the local mean and the local subspace all come
+    from X_ref alone, so unlike the previous candidate this scorer sees exactly
+    what the eight baselines see and its AUROC is prevalence-invariant -- the
+    alpha of the test pool changes which samples are ranked, not their scores.
+    """
+    from tailgen.metrics.registry import null_space_energy
+    return lambda Z: null_space_energy(Z, X, k, r, device)
+
+
+# Keyed by BASE name. A scorer listed in NEEDS_PARAMS is handed --score-k and
+# --score-r and reports itself as "<base> (k=..., r=...)", so runs at different
+# settings are distinct rows that merge and plot side by side instead of
+# silently overwriting each other.
+NEW_SCORERS = {
+    "NSE null-space energy": fit_null_energy,
+}
+# The grid scores raw cached features, so the AD study must too, or the two
+# experiments are not measuring the same statistic.
+RAW_VIEW = {"NSE null-space energy"}
+NEEDS_PARAMS = {"NSE null-space energy"}
+
+
+ALL_SCORERS = {**UNSUPERVISED, **NEW_SCORERS}
+
+
+def is_new(name: str) -> bool:
+    """Is this row a candidate detector, with or without its parameter suffix?"""
+    return any(name == b or name.startswith(b + " (") for b in NEW_SCORERS)
+
+
+def scorer_order(names) -> list:
+    """Baselines in their declared order, then new detectors, then the ceiling."""
+    names = list(names)
+    return ([n for n in UNSUPERVISED if n in names]
+            + sorted(n for n in names if is_new(n))
+            + ([SUPERVISED] if SUPERVISED in names else []))
+
+
 def load_cache(cache_dir: str, scenario: str, backbone: str, n: int, seed: int):
     """The npz written by experiments/cache_features.py, as a dict of arrays."""
     stem = os.path.join(cache_dir, f"{scenario}_{backbone}_n{n}_seed{seed}")
@@ -220,6 +282,26 @@ def main() -> None:
                     help="Labelled anomalies for the supervised ceiling, disjoint from "
                          "the test pool. Its negatives are the full train split.")
     ap.add_argument("--no-l2", action="store_true", help="Skip L2 normalisation.")
+    ap.add_argument("--score-k", type=int, default=50,
+                    help="k for the candidate detector's neighbourhood. Matches "
+                         "sweep_grid.py's --score-k, so the AD study and the grid "
+                         "measure the same statistic. Reported in the scorer's name.")
+    ap.add_argument("--score-r", type=int, default=20,
+                    help="Rank of the local reference subspace. Matches "
+                         "sweep_grid.py's --score-r. Reported in the scorer's name.")
+    ap.add_argument("--scorers", nargs="+", default=None,
+                    help="Fit and score only these. Default: the whole battery plus the "
+                         "supervised ceiling. Use with --merge to add a detector to a "
+                         "finished run without refitting the ones already in it.")
+    ap.add_argument("--merge", default=None,
+                    help="A finished ad_*.csv. Its rows are carried through unchanged "
+                         "except where this run recomputes the same "
+                         "(backbone, scenario, delta_pct, scorer), which is an error "
+                         "unless --overwrite is given.")
+    ap.add_argument("--overwrite", action="store_true",
+                    help="Allow this run to replace rows already present in --merge.")
+    ap.add_argument("--csv-name", default=None,
+                    help="Output file name. Default: ad_<backbones>.csv")
     ap.add_argument("--cache-dir", default=os.environ.get(
         "TAILGEN_CACHE", os.path.join(REPO, "cache")))
     ap.add_argument("--out", default=os.path.join(REPO, "output", "ad_separability"))
@@ -227,6 +309,15 @@ def main() -> None:
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
+
+    want = args.scorers or (list(ALL_SCORERS) + [SUPERVISED])
+    unknown = [n for n in want if n not in ALL_SCORERS and n != SUPERVISED]
+    if unknown:
+        raise SystemExit(f"unknown scorer(s) {unknown}; available: "
+                         f"{list(ALL_SCORERS) + [SUPERVISED]}")
+    todo = {n: ALL_SCORERS[n] for n in want if n != SUPERVISED}
+    do_supervised = SUPERVISED in want
+
     rows, t0 = [], time.time()
 
     for backbone in args.backbones:
@@ -262,24 +353,48 @@ def main() -> None:
             # the reference set plus held-out anomalies -- delta only changes the
             # test NORMALS. So everything is fitted once here and merely scored
             # inside the loop; doing it per level costs 11x for identical models.
+            # Two views of the same rows. "prep" is the battery's convention
+            # (L2-normalise, then standardise on the reference set); "raw" is what
+            # the set-level metrics in tailgen/metrics/ actually see. A scorer
+            # listed in RAW_VIEW is fitted and scored on the raw one, so a
+            # per-sample statistic lifted out of a metric measures the same thing
+            # here that it does there.
             tf = make_prep(train, l2=not args.no_l2)
-            Xtr, Xte_p, Xpr_p = tf(train), tf(test_pos), tf(probe_pos)
-            fitted = {name: fit(Xtr) for name, fit in UNSUPERVISED.items()}
+            views = {
+                "prep": (tf, tf(train), tf(test_pos), tf(probe_pos)),
+                "raw": ((lambda A: A), train, test_pos, probe_pos),
+            }
+            fitted = {}
+            for name, fit in todo.items():
+                v = "raw" if name in RAW_VIEW else "prep"
+                if name in NEEDS_PARAMS:
+                    f = fit(views[v][1], k=args.score_k, r=args.score_r)
+                    # The settings travel in the reported name so runs at
+                    # different (k, r) coexist in one merged CSV.
+                    label = f"{name} (k={args.score_k}, r={args.score_r})"
+                else:
+                    f, label = fit(views[v][1]), name
+                fitted[label] = (f, v)
 
             # Supervised ceiling. Negatives are the SAME full training split the
             # unsupervised detectors see; the labelled anomalies are disjoint
             # from the test pool, so nothing it is scored on was fitted on.
             # class_weight balances the n_train : n_probe ratio.
-            lr = LogisticRegression(max_iter=2000, class_weight="balanced").fit(
-                np.r_[Xtr, Xpr_p], np.r_[np.zeros(len(Xtr)), np.ones(len(Xpr_p))])
-            fitted[SUPERVISED] = lr.decision_function
+            if do_supervised:
+                _, tr_p, _, probe_p = views["prep"]
+                lr = LogisticRegression(max_iter=2000, class_weight="balanced").fit(
+                    np.r_[tr_p, probe_p], np.r_[np.zeros(len(tr_p)), np.ones(len(probe_p))])
+                fitted[SUPERVISED] = (lr.decision_function, "prep")
             print(f"[{backbone}/{sc}] fitted {len(fitted)} scorers on {n_train} "
                   f"reference ({time.time() - t0:.0f}s)", flush=True)
 
+            needed = {v for _, v in fitted.values()}
             for delta in deltas:
-                Xte = np.r_[tf(feats[f"deg_{delta:g}"][:n_norm]), Xte_p]
-                y = np.r_[np.zeros(n_norm), np.ones(len(Xte_p))]
-                scores = {name: f(Xte) for name, f in fitted.items()}
+                norms = feats[f"deg_{delta:g}"][:n_norm]
+                # One test matrix per view in play, built once and shared.
+                Xte_of = {v: np.r_[views[v][0](norms), views[v][2]] for v in needed}
+                y = np.r_[np.zeros(n_norm), np.ones(n_anom)]
+                scores = {name: f(Xte_of[v]) for name, (f, v) in fitted.items()}
 
                 for name, s in scores.items():
                     rows.append({
@@ -288,19 +403,44 @@ def main() -> None:
                         "auroc": roc_auc_score(y, s),
                         "ap": average_precision_score(y, s),
                         "ap_chance": float(y.mean()),
-                        "alpha": args.alpha, "n_train": len(Xtr),
+                        "alpha": args.alpha, "n_train": n_train,
                         "n_test_norm": n_norm, "n_test_anom": n_anom,
                     })
             print(f"[{backbone}/{sc}] fit {n_train}, test {n_norm}+{n_anom} "
                   f"(alpha={args.alpha}), {len(deltas)} levels x "
-                  f"{len(UNSUPERVISED) + 1} scorers, dim={ref.shape[1]} "
+                  f"{len(fitted)} scorers, dim={ref.shape[1]} "
                   f"({time.time() - t0:.0f}s)", flush=True)
 
     df = pd.DataFrame(rows)
-    csv = os.path.join(args.out, f"ad_{'_'.join(args.backbones)}.csv")
+
+    if args.merge:
+        # Carry the finished run through untouched and add only what is new. The
+        # completed rows are not recomputed, so they cannot move -- which is the
+        # whole point of running one detector against a finished battery.
+        done = pd.read_csv(args.merge, float_precision="round_trip")
+        ID = ["backbone", "scenario", "delta_pct", "scorer"]
+        clash = done.merge(df[ID].drop_duplicates(), on=ID)
+        if len(clash) and not args.overwrite:
+            raise SystemExit(
+                f"{len(clash)} rows of {args.merge} would be recomputed by this run "
+                f"(scorers {sorted(clash.scorer.unique())}). Pass --overwrite to "
+                f"replace them, or --scorers to name only the new detector.")
+        keep = done.merge(df[ID].drop_duplicates(), on=ID, how="left", indicator=True)
+        keep = done[keep["_merge"].to_numpy() == "left_only"]
+        # Align the two frames' columns before stacking; a finished CSV written by
+        # an older revision may simply not have a column this run added.
+        df = pd.concat([keep, df], ignore_index=True)[
+            list(dict.fromkeys(list(done.columns) + list(df.columns)))]
+        print(f"merged: {len(keep)} rows carried over from {args.merge}, "
+              f"{len(rows)} newly computed")
+
+    csv = os.path.join(args.out, args.csv_name or f"ad_{'_'.join(args.backbones)}.csv")
+    if os.path.abspath(csv) == os.path.abspath(args.merge or ""):
+        raise SystemExit(f"refusing to overwrite the finished run at {csv}; "
+                         f"pass --out or --csv-name")
     df.to_csv(csv, index=False)
 
-    order = list(UNSUPERVISED) + [SUPERVISED]
+    order = scorer_order(df.scorer.unique())
     ds = sorted(df.delta_pct.unique())
     for delta in (ds[0], ds[-1]):
         d = df[df.delta_pct == delta]
@@ -316,13 +456,24 @@ def main() -> None:
 def plot(df: pd.DataFrame, out_dir: str, backbone: str) -> str:
     import matplotlib
     matplotlib.use("Agg")
+    import matplotlib.patheffects as pe
     import matplotlib.pyplot as plt
 
     scenarios = sorted(df.scenario.unique())
-    names = list(UNSUPERVISED) + [SUPERVISED]
+    # Derived from the data, not from the module: a merged CSV holds whatever
+    # detectors have been run against it so far, which need not be the battery.
+    names = scorer_order(df.scorer.unique())
     cmap = plt.get_cmap("tab10")
     colour = {n: cmap(i % 10) for i, n in enumerate(UNSUPERVISED)}
     colour[SUPERVISED] = "black"      # the ceiling, deliberately not a tab10 hue
+    # A new detector gets BLACK SOLID, thick, with a white halo. Every free tab10
+    # hue is close enough to one of the eight baselines to be misread as one --
+    # dark red against iForest's red especially -- so the candidate is separated
+    # by style instead. It then pairs visually with the black DASHED ceiling,
+    # which is the line it should be read against anyway.
+    for n in names:
+        if is_new(n):
+            colour[n] = "black"
 
     # AP's chance level is the prevalence, not 0.5 -- the positives are rare
     chance = {"auroc": 0.5, "ap": float(df.ap_chance.iloc[0])}
@@ -337,10 +488,16 @@ def plot(df: pd.DataFrame, out_dir: str, backbone: str) -> str:
             d = df[(df.scenario == sc) & (df.scorer == n)].sort_values("delta_pct")
             if d.empty:
                 continue
-            sup = n == SUPERVISED
-            ax.plot(d.delta_pct, d[metric], marker="o", ms=3,
-                    lw=2.6 if sup else 1.5, ls="--" if sup else "-",
-                    color=colour[n], label=n, zorder=5 if sup else 2)
+            sup, cand = n == SUPERVISED, is_new(n)
+            # No marker on the candidate: at this line width the markers read as
+            # dashes, and the ceiling is the dashed line.
+            ax.plot(d.delta_pct, d[metric], marker="" if cand else "o", ms=3,
+                    lw=3.0 if cand else (2.6 if sup else 1.5),
+                    ls="--" if sup else "-",
+                    color=colour.get(n, "0.5"), label=n,
+                    zorder=6 if cand else (5 if sup else 2),
+                    path_effects=[pe.Stroke(linewidth=5.0, foreground="white"),
+                                  pe.Normal()] if cand else None)
         ax.axhline(chance[metric], color="0.6", lw=0.8, ls=":")
         # Full [0, 1] range, not clipped to [0.5, 1]: values BELOW chance are a
         # real result, not noise -- they mean the detector ranks a merely

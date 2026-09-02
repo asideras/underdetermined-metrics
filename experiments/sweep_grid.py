@@ -75,10 +75,21 @@ def main() -> None:
     p.add_argument("--metrics", nargs="+", default=None,
                    help=f"Registry entries to run. Default: all "
                         f"({' '.join(sorted(METRICS))} as registered at import).")
-    p.add_argument("--tr-k", type=int, default=None,
-                   help="k for the tail ratio's k-NN atypicality score. Default: --k.")
-    p.add_argument("--tr-q", type=float, default=0.1,
-                   help="Tail fraction q for the tail ratio's CVaR aggregation.")
+    p.add_argument("--score-k", type=int, default=50,
+                   help="k for the candidate method's k-NN score. NOT --k: 5 is PRDC's "
+                        "manifold default and is far too coarse for a neighbourhood "
+                        "FRACTION -- it admits only 6 distinct values and puts the null "
+                        "tail at 0.86, leaving 0.14 of headroom. Measured at delta=0 on "
+                        "ood-faces/CLIP, the alpha=0 -> 0.1 range is 0.15 at k=5 and "
+                        "0.38 at k=50.")
+    p.add_argument("--score-r", type=int, default=20,
+                   help="Rank of the local reference subspace projected out. Must be "
+                        "< --score-k. Nearly inert at these dimensions: k neighbours "
+                        "span at most k-1 of D dims, so even r=k-1 removes ~37%% of the "
+                        "residual energy and the score stays dominated by ||x - mu_x||.")
+    p.add_argument("--score-q", type=float, default=0.1,
+                   help="Tail fraction q: the aggregator is the mean of the top q of "
+                        "the per-sample scores.")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--cache-dir", default=os.path.join(REPO, "cache"))
     p.add_argument("--out", default=os.path.join(REPO, "output", "underdetermination"))
@@ -119,7 +130,7 @@ def main() -> None:
             f"--backbone {args.backbone} --n {N} --max-alpha {max(alphas)}"
         )
 
-    PARAMS["tr_k"], PARAMS["tr_q"] = args.tr_k, args.tr_q
+    PARAMS["k"], PARAMS["r"], PARAMS["q"] = args.score_k, args.score_r, args.score_q
 
     metrics = args.metrics or list(METRICS)
     unknown = [m for m in metrics if m not in METRICS]
@@ -170,8 +181,11 @@ def main() -> None:
                 row[f"{args.backbone}_{key}"] = val
         rows.append(row)
         pd.DataFrame(rows).to_csv(csv_path, index=False)  # survive interruption
-        print(f"{tag} [{i}/{len(cells)}] alpha={a:.3g} delta={d:.3g}% "
-              f"fd={row.get(f'{args.backbone}_fd', float('nan')):.2f} "
+        # Report the metrics this run actually computed, not a hardcoded fd that
+        # prints nan whenever the sweep is scoring a candidate on its own.
+        shown = " ".join(f"{c.partition('_')[2]}={row[c]:.4g}"
+                         for c in row if c.startswith(f"{args.backbone}_"))
+        print(f"{tag} [{i}/{len(cells)}] alpha={a:.3g} delta={d:.3g}% {shown} "
               f"({time.time()-t0:.0f}s)", flush=True)
 
     print(f"{tag} done in {(time.time()-t0)/60:.1f} min -> {csv_path}", flush=True)

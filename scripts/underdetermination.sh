@@ -35,14 +35,18 @@ for sc in scenarios:
     merged = None
     for bb in backbones:
         p = os.path.join(out, f"_{bb}", f"grid_{sc}.csv")
-        d = pd.read_csv(p)
+        # round_trip: pandas' default csv float parser is ~1 ULP lossy, which
+        # perturbs the last digit of the per-backbone numbers on the way into
+        # the merged grid, and then anything joining on those columns misses.
+        d = pd.read_csv(p, float_precision="round_trip")
         cols = KEY + [c for c in d.columns if c.startswith(f"{bb}_")]
         merged = d[cols] if merged is None else merged.merge(d[cols], on=KEY, how="outer")
     merged.to_csv(os.path.join(out, f"grid_{sc}.csv"), index=False)
     # the degradation axis is backbone-independent; keep one copy
     lv = os.path.join(out, f"_{backbones[0]}", f"levels_{sc}.csv")
     if os.path.exists(lv):
-        pd.read_csv(lv).to_csv(os.path.join(out, f"levels_{sc}.csv"), index=False)
+        pd.read_csv(lv, float_precision="round_trip").to_csv(
+            os.path.join(out, f"levels_{sc}.csv"), index=False)
     print(f"  grid_{sc}.csv  {len(merged)} cells, "
           f"{len([c for c in merged.columns if c not in KEY])} metric columns")
 PY
