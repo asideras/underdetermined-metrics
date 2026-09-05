@@ -36,12 +36,11 @@ import plot_underdetermination as P
 import plot_method as M
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DROP = ["count-shapes"]
+DROP = []            # every scenario, shapes included
 SHORT_BB = {"inception": "InceptionV3", "clip": "CLIP ViT-B/32", "dinov2": "DINOv2 ViT-L/14"}
-SHORT_SC = {"attribute-bald": "bald", "attribute-glasses": "glasses",
-            "ood-faces": "faces", "ood-scenes": "scenes"}
+SHORT_SC = P.PRETTY_SC
 SHORT_M = {"fd": "FD", "precision": "Precision", "density": "Density",
-           "recall": "Recall", "coverage": "Coverage", "null_energy": "NSE (ours)"}
+           "recall": "Recall", "coverage": "Coverage"}
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
 
 
@@ -78,11 +77,13 @@ def exchange_rates(inp: str, scenarios, backbones, stats) -> pd.DataFrame:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "method"))
+    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "underdetermination"))
     ap.add_argument("--out", default=os.path.join(REPO, "figures", "exchange_rate_main.png"))
     ap.add_argument("--drop", nargs="+", default=DROP)
-    ap.add_argument("--drop-metrics", nargs="+", default=["null_energy"])
-    ap.add_argument("--methods", nargs="+", default=["null_energy"])
+    ap.add_argument("--drop-metrics", nargs="+", default=[])
+    ap.add_argument("--methods", nargs="+", default=[],
+                    help="Metrics to draw as the highlighted candidate. Empty: every "
+                         "metric is a baseline, which is what the paper now shows.")
     ap.add_argument("--dpi", type=int, default=300)
     args = ap.parse_args()
 

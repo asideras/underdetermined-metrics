@@ -43,11 +43,8 @@ import plot_underdetermination as P
 # Labels and orientation for metrics the paper's plotter does not know about.
 # Patched onto it rather than edited into it: experiments/ stays untouched, and
 # a new metric still lands in the same overview figure as the baselines.
-EXTRA_PRETTY = {"null_energy": r"Null-space energy  $\mathrm{NSE}_q$"}
-# Higher = a heavier tail of samples lying off the local reference flat. A
-# squared length in feature space, so comparable across the cells of one grid
-# but NOT across backbones.
-EXTRA_LOWER_IS_BETTER = {"null_energy": True}
+EXTRA_PRETTY: dict = {}
+EXTRA_LOWER_IS_BETTER: dict = {}
 
 
 def register_extra_metrics(inp: str) -> list[str]:

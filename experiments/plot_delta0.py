@@ -10,16 +10,16 @@ WHAT LINEAR MEANS PER METRIC, before looking at the plot. At delta = 0 the
 generated cloud is exactly Pg = (1 - alpha) Pr' + alpha Pa, so:
 
   precision, density   sample averages over Pg -> LINEAR in alpha
-  null_energy          tail mean; the top q|Pg| is the alpha|Pg| anomalies plus
-                       the (q - alpha)|Pg| worst inliers, and that second slice
-                       gets more extreme as alpha grows -> affine only
-                       approximately, and only while alpha < q
+  a tail mean (CVaR)   the top q|Pg| is the alpha|Pg| anomalies plus the
+                       (q - alpha)|Pg| worst inliers, and that second slice gets
+                       more extreme as alpha grows -> affine only approximately,
+                       and only while alpha < q
   fd                   ||mu_g - mu_r||^2 = alpha^2 ||mu_a - mu_r||^2
                        -> QUADRATIC, convex, by construction
   coverage, recall     "does ANY fake land here" -> saturating, concave
 
-So the diagonal in the normalised panels is a prediction for two of the six, an
-approximation for the candidate, and a thing FD is expected to fail. Reading a
+So the diagonal in the normalised panels is a prediction for two of the five and
+a thing FD is expected to fail. Reading a
 curve as "wrong" without that in hand is a mistake.
 
 Two figures, both drawn from the FINISHED grids -- no re-run, the delta = 0 row
@@ -36,7 +36,7 @@ is already in every grid_<scenario>.csv:
 
 Run::
 
-    python experiments/plot_delta0.py --in ./output/method --methods null_energy
+    python experiments/plot_delta0.py --in ./output/underdetermination --methods mymetric
 """
 
 from __future__ import annotations
@@ -96,9 +96,9 @@ def linearity(a: np.ndarray, v: np.ndarray) -> tuple:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "method"))
+    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "underdetermination"))
     ap.add_argument("--out", default=None, help="Default: alongside the CSVs.")
-    ap.add_argument("--methods", nargs="+", default=["null_energy"],
+    ap.add_argument("--methods", nargs="+", default=[],
                     help="Metric names to highlight as the candidate.")
     ap.add_argument("--dpi", type=int, default=130)
     args = ap.parse_args()

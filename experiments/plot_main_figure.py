@@ -4,7 +4,7 @@
 Recall, Coverage). Same ``draw`` as the paper's plotter, stripped of the
 suptitle and outer padding; per-panel labelling matches the overviews.
 
-    python experiments/plot_main_figure.py --in ./output/method
+    python experiments/plot_main_figure.py --in ./output/underdetermination
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ BACKBONE = "dinov2"
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "method"))
+    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "underdetermination"))
     ap.add_argument("--out", default=os.path.join(REPO, "figures", "main_dinov2_2x5.png"))
     ap.add_argument("--backbone", default=BACKBONE)
     ap.add_argument("--scenarios", nargs="+", default=SCENARIOS)
@@ -59,7 +59,7 @@ def main() -> None:
                               va="center", ha="right")
             fig.colorbar(im, ax=ax)
             if j == 0:
-                ax.annotate(f"{P.PRETTY_BB.get(args.backbone, args.backbone)}\n{sc}",
+                ax.annotate(f"{P.PRETTY_BB.get(args.backbone, args.backbone)}\n{P.PRETTY_SC.get(sc, sc)}",
                             xy=(0, 0.5), xytext=(-0.26, 0.5),
                             xycoords="axes fraction", textcoords="axes fraction",
                             rotation=90, va="center", ha="center",

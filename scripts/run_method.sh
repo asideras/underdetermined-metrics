@@ -15,7 +15,6 @@
 #   3. draws the figures with the paper's own plotting code, plus a summary
 #      comparing the method against every baseline at a glance.
 #
-#   ./scripts/run_method.sh                              # null_energy, all 5 scenarios
 #   METHODS="mymetric" ./scripts/run_method.sh
 #   SCENARIOS=ood-faces BACKBONES=clip ./scripts/run_method.sh
 set -u
@@ -24,7 +23,7 @@ cd "$(dirname "$0")/.."
 N=${N:-9500}
 SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
 BACKBONES=${BACKBONES:-"clip inception dinov2"}
-METHODS=${METHODS:-"null_energy"}              # registry names, NOT the baselines
+METHODS=${METHODS:?set METHODS to a registry metric name}   # NOT the baselines
 BASE=${BASE:-"./output/underdetermination"}   # the finished run, read-only
 OUT=${OUT:-"./output/method"}
 DEV=${DEV:-"cuda:0"}

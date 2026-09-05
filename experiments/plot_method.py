@@ -20,7 +20,7 @@ method is trying to answer, without reading fifteen contour panels:
 
 Run (scripts/run_method.sh does this for you)::
 
-    python experiments/plot_method.py --in ./output/method --methods null_energy
+    python experiments/plot_method.py --in ./output/underdetermination --methods mymetric
 """
 
 from __future__ import annotations
@@ -164,9 +164,9 @@ def contours(dfs: dict, methods: list[str], out: str, dpi: int) -> list[str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "method"))
+    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "underdetermination"))
     ap.add_argument("--out", default=None, help="Default: alongside the CSVs.")
-    ap.add_argument("--methods", nargs="+", default=["null_energy"],
+    ap.add_argument("--methods", nargs="+", default=[],
                     help="Metric names (no backbone prefix) to highlight as the candidate.")
     ap.add_argument("--dpi", type=int, default=130)
     args = ap.parse_args()

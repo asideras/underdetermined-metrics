@@ -22,6 +22,7 @@ import os
 
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -33,6 +34,10 @@ PRETTY_BB = {"inception": "Inception (InceptionV3)", "clip": "CLIP (ViT-B/32)",
              "dinov2": "DINOv2 (ViT-L/14)"}
 PRETTY_M = {"fd": "FD", "precision": "Precision", "recall": "Recall",
             "density": "Density", "coverage": "Coverage"}
+
+PRETTY_SC = {"attribute-bald": "bald", "attribute-glasses": "glasses",
+             "ood-faces": "faces", "ood-scenes": "scenes",
+             "count-shapes": "shapes"}
 
 BACKBONE_ORDER = ["inception", "clip", "dinov2"]
 METRIC_ORDER = ["fd", "precision", "density", "recall", "coverage"]
@@ -61,14 +66,27 @@ def arrow_for(col: str) -> str:
 
 
 def draw(ax, Z, alphas, deltas, col, n_contours=8, title=None,
-         show_xlabel=True, show_ylabel=True):
-    im = ax.pcolormesh(alphas, deltas, Z, shading="gouraud", cmap="viridis")
+         show_xlabel=True, show_ylabel=True, cmap="viridis", contour_color="white",
+         halo=True):
+    im = ax.pcolormesh(alphas, deltas, Z, shading="gouraud", cmap=cmap)
     if np.isfinite(Z).sum() > 3 and np.nanmax(Z) > np.nanmin(Z):
         # The iso-contours ARE the result: where one runs diagonally, the metric
         # is trading contamination against degradation at a constant score.
-        cs = ax.contour(alphas, deltas, Z, levels=n_contours, colors="white",
+        cs = ax.contour(alphas, deltas, Z, levels=n_contours, colors=contour_color,
                         linewidths=1.1, alpha=0.85)
-        ax.clabel(cs, inline=True, fontsize=7, fmt="%.3g")
+        lab = ax.clabel(cs, inline=True, fontsize=7, fmt="%.3g")
+        if halo:
+            # A dark outline around each line and label. Viridis runs from near
+            # black to near yellow, so NO single line colour is legible over the
+            # whole range -- white vanishes at the yellow end, anything dark at
+            # the purple end. The halo decouples the two, which is what makes a
+            # per-column contour colour safe rather than a legibility gamble.
+            fx = [pe.Stroke(linewidth=2.2, foreground="0.15", alpha=0.55), pe.Normal()]
+            for c in cs.collections:
+                c.set_path_effects(fx)
+            for t_ in lab:
+                t_.set_path_effects([pe.Stroke(linewidth=1.8, foreground="0.15",
+                                               alpha=0.7), pe.Normal()])
     ax.set_xlim(min(alphas), max(alphas))
     ax.set_ylim(min(deltas), max(deltas))
     if show_xlabel:

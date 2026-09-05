@@ -11,7 +11,6 @@
 #
 # Add your detector to NEW_SCORERS in experiments/ad_separability.py first.
 #
-#   ./scripts/run_method_ad.sh
 #   SCORERS="My detector" ./scripts/run_method_ad.sh
 set -u
 cd "$(dirname "$0")/.."
@@ -20,7 +19,7 @@ N=${N:-9500}
 ALPHA=${ALPHA:-0.1}
 SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
 BACKBONES=${BACKBONES:-"clip inception dinov2"}
-SCORERS=${SCORERS:-"NSE null-space energy"}
+SCORERS=${SCORERS:?set SCORERS to a NEW_SCORERS entry}
 SCORE_K=${SCORE_K:-50}     # must match scripts/run_method.sh, or the two
 SCORE_R=${SCORE_R:-20}     # experiments are measuring different statistics
 BASE=${BASE:-"./output/ad_separability"}      # the finished run, read-only

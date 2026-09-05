@@ -34,7 +34,7 @@ TWO THINGS IT MEASURES THAT A SINGLE NUMBER WOULD NOT
    the remedy is a different backbone rather than a better statistic. It is
    drawn in black on the plots for exactly that reason.
 
-TWO METRICS, BOTH THRESHOLD-FREE. Nothing is calibrated and no data is held
+THREE METRICS, NONE OF THEM CALIBRATED. Nothing is calibrated and no data is held
 back for calibration; each detector is fitted on the reference set and the
 ranking it induces over the test pool is scored directly.
 
@@ -44,6 +44,14 @@ ranking it induces over the test pool is scored directly.
           TOP of the ranking, which is the part a tail statistic reads, and its
           chance level is the prevalence itself (0.1 at alpha=0.1, not 0.5).
           A detector can hold AUROC 0.75 while its AP sits at chance.
+  p_at_t  precision within a BUDGET: flag the top round(t*n) of the ranking and
+          report the fraction of them that are real anomalies. Swept over
+          --precision-at (default 0.05, 0.1, 0.15), one column each. Chance is
+          again the prevalence. Unlike AP it names an operating point rather
+          than averaging over all of them, and t == alpha is the natural one --
+          as many samples flagged as there are anomalies, so precision equals
+          recall there. t below alpha asks whether the very top of the ranking
+          is pure; t above it asks what the extra budget buys.
 
 THE POOLS ARE THE GRID'S POOLS. The detectors are fitted on the WHOLE reference
 set Pr, and scored on exactly the Pg the sweep builds for that cell: n samples
@@ -101,6 +109,26 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import OneClassSVM
 
 SUPERVISED = "LogReg (supervised)"
+
+
+def precision_at(y, s, t: float) -> float:
+    """Fraction of the top t*N ranked samples that are genuine anomalies.
+
+    The threshold-free metrics above score the whole ranking; this is the part a
+    tail statistic actually reads. A budget of t is spent on the highest-scoring
+    round(t*N) samples and this is the hit rate within it, so its chance level is
+    the prevalence alpha -- the same as AP's. At t == alpha it is the natural
+    operating point: exactly as many samples flagged as there are anomalies, so
+    precision and recall coincide.
+
+    Ties are broken by the stable argsort, i.e. by pool order; a detector that
+    returns constant scores therefore reports the prevalence, not 1.0.
+    """
+    m = int(round(t * len(y)))
+    if m <= 0:
+        return float("nan")
+    top = np.argsort(-np.asarray(s, float), kind="stable")[:m]
+    return float(np.mean(np.asarray(y)[top]))
 
 
 # ---------------------------------------------------------------------------
@@ -186,35 +214,17 @@ UNSUPERVISED = {
 # features. So a per-sample statistic taken straight out of a metric belongs in
 # RAW_VIEW, or the number here is not the statistic the grid actually computes.
 #
-# The shipped entry is exactly that case. TR_q's atypicality score is
-# s(y; Pr) = ||y - NN_k(y; Pr)||, a k-NN distance in raw feature space, so it
-# reuses fit_knn but sees the untransformed matrix. It is NOT a duplicate of the
-# "kNN (k=5)" row above: same statistic, different feature scaling, and the gap
-# between the two rows is what the standardisation is worth.
 # ---------------------------------------------------------------------------
-def fit_null_energy(X, k=50, r=20, device="cuda:0"):
-    """The candidate's per-sample score, S(x), fitted on the reference set.
-
-    One-sample: the k neighbours, the local mean and the local subspace all come
-    from X_ref alone, so unlike the previous candidate this scorer sees exactly
-    what the eight baselines see and its AUROC is prevalence-invariant -- the
-    alpha of the test pool changes which samples are ranked, not their scores.
-    """
-    from tailgen.metrics.registry import null_space_energy
-    return lambda Z: null_space_energy(Z, X, k, r, device)
-
-
 # Keyed by BASE name. A scorer listed in NEEDS_PARAMS is handed --score-k and
 # --score-r and reports itself as "<base> (k=..., r=...)", so runs at different
 # settings are distinct rows that merge and plot side by side instead of
 # silently overwriting each other.
-NEW_SCORERS = {
-    "NSE null-space energy": fit_null_energy,
-}
-# The grid scores raw cached features, so the AD study must too, or the two
-# experiments are not measuring the same statistic.
-RAW_VIEW = {"NSE null-space energy"}
-NEEDS_PARAMS = {"NSE null-space energy"}
+NEW_SCORERS: dict = {}
+# A scorer named here is fitted and scored on the RAW cached features rather
+# than the battery's standardised view, so a per-sample statistic lifted out of a
+# set-level metric measures the same thing here that it does in the grid.
+RAW_VIEW: set = set()
+NEEDS_PARAMS: set = set()
 
 
 ALL_SCORERS = {**UNSUPERVISED, **NEW_SCORERS}
@@ -281,6 +291,11 @@ def main() -> None:
     ap.add_argument("--n-probe", type=int, default=500,
                     help="Labelled anomalies for the supervised ceiling, disjoint from "
                          "the test pool. Its negatives are the full train split.")
+    ap.add_argument("--precision-at", type=float, nargs="+", default=[0.05, 0.1, 0.15],
+                    help="Budgets t for Precision@t: the hit rate among the top "
+                         "round(t*n) ranked samples. One column p_at_<t> each. Chance "
+                         "is the prevalence alpha, so t == alpha is the operating point "
+                         "where precision and recall coincide.")
     ap.add_argument("--no-l2", action="store_true", help="Skip L2 normalisation.")
     ap.add_argument("--score-k", type=int, default=50,
                     help="k for the candidate detector's neighbourhood. Matches "
@@ -293,6 +308,10 @@ def main() -> None:
                     help="Fit and score only these. Default: the whole battery plus the "
                          "supervised ceiling. Use with --merge to add a detector to a "
                          "finished run without refitting the ones already in it.")
+    ap.add_argument("--plot-only", default=None,
+                    help="Redraw the figures from a finished ad_*.csv and exit. Fits "
+                         "nothing -- use it after changing the plot, so the numbers "
+                         "cannot move when only the drawing was meant to.")
     ap.add_argument("--merge", default=None,
                     help="A finished ad_*.csv. Its rows are carried through unchanged "
                          "except where this run recomputes the same "
@@ -309,6 +328,12 @@ def main() -> None:
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
+
+    if args.plot_only:
+        df = pd.read_csv(args.plot_only, float_precision="round_trip")
+        for backbone in sorted(df.backbone.unique()):
+            print(f"-> {plot(df[df.backbone == backbone], args.out, backbone)}")
+        return
 
     want = args.scorers or (list(ALL_SCORERS) + [SUPERVISED])
     unknown = [n for n in want if n not in ALL_SCORERS and n != SUPERVISED]
@@ -397,12 +422,15 @@ def main() -> None:
                 scores = {name: f(Xte_of[v]) for name, (f, v) in fitted.items()}
 
                 for name, s in scores.items():
-                    rows.append({
+                    prec = {f"p_at_{t:g}": precision_at(y, s, t)
+                            for t in args.precision_at}
+                    rows.append({**prec,
                         "backbone": backbone, "scenario": sc, "delta_pct": delta,
                         "scorer": name, "supervised": name == SUPERVISED,
                         "auroc": roc_auc_score(y, s),
                         "ap": average_precision_score(y, s),
                         "ap_chance": float(y.mean()),
+                        "p_at_chance": float(y.mean()),
                         "alpha": args.alpha, "n_train": n_train,
                         "n_test_norm": n_norm, "n_test_anom": n_anom,
                     })
@@ -444,7 +472,10 @@ def main() -> None:
     ds = sorted(df.delta_pct.unique())
     for delta in (ds[0], ds[-1]):
         d = df[df.delta_pct == delta]
-        for metric, chance in (("auroc", "0.5"), ("ap", f"{args.alpha:g} (the prevalence)")):
+        prec_cols = [(f"p_at_{t:g}", f"{args.alpha:g} (the prevalence)")
+                     for t in sorted(args.precision_at) if f"p_at_{t:g}" in df.columns]
+        for metric, chance in ((("auroc", "0.5"), ("ap", f"{args.alpha:g} (the prevalence)"))
+                               + tuple(prec_cols)):
             print(f"\n{metric.upper()} at delta={delta:g}%   chance = {chance}\n")
             print(d.pivot_table(index="scorer", columns=["backbone", "scenario"],
                                 values=metric).reindex(order).round(3).to_string())
@@ -476,8 +507,22 @@ def plot(df: pd.DataFrame, out_dir: str, backbone: str) -> str:
             colour[n] = "black"
 
     # AP's chance level is the prevalence, not 0.5 -- the positives are rare
-    chance = {"auroc": 0.5, "ap": float(df.ap_chance.iloc[0])}
-    panels = (("auroc", "AUROC"), ("ap", "average precision"))
+    prev = float(df.ap_chance.iloc[0])
+    # The precision panels come from whatever budgets the CSV holds, so a run
+    # with different --precision-at plots itself without touching this function.
+    budgets = sorted(float(c[len("p_at_"):]) for c in df.columns
+                     if c.startswith("p_at_") and c != "p_at_chance")
+    chance = {"auroc": 0.5, "ap": prev}
+    panels = [("auroc", "AUROC"), ("ap", "average precision")]
+    for t in budgets:
+        chance[f"p_at_{t:g}"] = prev
+        panels.append((f"p_at_{t:g}", rf"Precision@{t:g}"))
+    # PRECISION@t IS CAPPED AT alpha/t AND THE PANEL MUST SAY SO. Flagging the
+    # top round(t*N) samples when only alpha*N anomalies exist means a PERFECT
+    # detector scores alpha/t, not 1: at alpha=0.1 the ceiling is 1.0 at t=0.05
+    # but only 0.667 at t=0.15. Without the line drawn, the widest budget reads
+    # as the worst detector when it may be the saturated one.
+    ceiling = {f"p_at_{t:g}": min(1.0, prev / t) for t in budgets}
     fig, axes = plt.subplots(len(panels), len(scenarios),
                              figsize=(4.3 * len(scenarios), 4.3 * len(panels)),
                              squeeze=False, sharey="row", sharex=True)
@@ -499,6 +544,13 @@ def plot(df: pd.DataFrame, out_dir: str, backbone: str) -> str:
                     path_effects=[pe.Stroke(linewidth=5.0, foreground="white"),
                                   pe.Normal()] if cand else None)
         ax.axhline(chance[metric], color="0.6", lw=0.8, ls=":")
+        cap = ceiling.get(metric)
+        if cap is not None and cap < 0.999:
+            ax.axhline(cap, color="0.35", lw=0.9, ls="-.")
+            if j == 0:
+                ax.text(0.02, cap + 0.02, f"ceiling {cap:.2f}", fontsize=6.5,
+                        color="0.35", transform=ax.get_yaxis_transform(
+                            which="grid"), ha="left")
         # Full [0, 1] range, not clipped to [0.5, 1]: values BELOW chance are a
         # real result, not noise -- they mean the detector ranks a merely
         # degraded normal as more anomalous than an actual anomaly.
@@ -514,9 +566,14 @@ def plot(df: pd.DataFrame, out_dir: str, backbone: str) -> str:
     fig.suptitle(
         f"Separability of the injected anomalies in {backbone} space\n"
         "fitted on the reference set only; normals in the test pool are degraded at "
-        r"$\delta$.  Dotted grey: chance (0.5 for AUROC, the prevalence for AP).",
+        r"$\delta$.  Dotted grey: chance (0.5 for AUROC, the prevalence "
+        f"{prev:g} for AP and Precision@t).\n"
+        "Dash-dot: the ceiling alpha/t a perfect detector reaches when the budget "
+        "exceeds the number of anomalies.",
         fontsize=11)
-    fig.tight_layout(rect=(0, 0, 1, 0.90))
+    # The suptitle needs a fixed ~1.2in, not a fixed FRACTION: at two panels 0.90
+    # was right, at five it left a third of the figure blank.
+    fig.tight_layout(rect=(0, 0, 1, 1 - 1.2 / (4.3 * len(panels))))
     p = os.path.join(out_dir, f"ad_separability_{backbone}.png")
     fig.savefig(p, dpi=140, bbox_inches="tight")
     plt.close(fig)
