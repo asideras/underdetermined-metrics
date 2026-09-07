@@ -24,6 +24,13 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 CLIP_MEAN = (0.48145466, 0.4578275, 0.40821073)
 CLIP_STD = (0.26862954, 0.26130258, 0.27577711)
 
+# The domain-trained encoders have no "official" preprocessing to inherit -- they
+# are fitted here -- so one is fixed for them, and it is fixed ONCE for every
+# scenario. See domain_transform() for why each choice is what it is.
+DOMAIN_RESOLUTION = 128
+DOMAIN_MEAN = (0.5, 0.5, 0.5)
+DOMAIN_STD = (0.5, 0.5, 0.5)
+
 BICUBIC = T.InterpolationMode.BICUBIC
 BILINEAR = T.InterpolationMode.BILINEAR
 
@@ -94,6 +101,73 @@ def dinov2_transform(resolution: int = 224, resize_to: int = 256) -> T.Compose:
         T.CenterCrop(resolution),
         T.ToTensor(),
         T.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+    ])
+
+
+class ClampUnit:
+    """Clamp a float tensor back into [0, 1]. Only the domain path needs it.
+
+    Bicubic resampling overshoots: downsampling a [0,1] tensor with it returns
+    values a little outside the range. For the pretrained backbones that is
+    harmless -- their normalisation is affine and the network was never promised
+    a bounded input. For an AUTOENCODER it is not: the tensor after this step is
+    both the encoder's input and the reconstruction TARGET, so an unclamped
+    overshoot is ringing that the decoder is asked to reproduce. Clamping first
+    keeps the target inside the range the decoder's tanh can actually reach.
+
+    A class rather than a lambda so the transform is picklable across dataloader
+    workers and prints readably in a checkpoint's recorded pipeline.
+    """
+
+    def __call__(self, x):
+        return x.clamp(0.0, 1.0)
+
+    def __repr__(self) -> str:  # pragma: no cover - cosmetic
+        return "ClampUnit()"
+
+
+def domain_transform(resolution: int = DOMAIN_RESOLUTION) -> T.Compose:
+    """The preprocessing for a DOMAIN-TRAINED encoder. One map, every scenario.
+
+    The pretrained backbones inherit their stage-2 transform from whoever
+    trained them. A domain encoder is trained here, so the transform is a choice,
+    and it is made once and shared by every scenario -- the encoder WEIGHTS are
+    what adapts to a domain, never the pipeline in front of them. A per-scenario
+    transform would put a scenario-dependent map inside the thing being compared
+    across scenarios.
+
+    ``Resize((R, R))``, NOT short-side-resize + centre crop. Stage 1 has already
+    made the image square, and on a square image the crop that CLIP and DINOv2
+    apply is a no-op -- so a square resize is *the same map* they perform, minus
+    the machinery. Writing it as an explicit crop would be worse than redundant
+    here: at the canonical sizes it is inert, but it would silently reintroduce
+    exactly the centre crop that ``CANONICAL_MODES`` chose "stretch" to avoid on
+    the attribute-* scenarios, where the top of the frame carries the held-out
+    attribute.
+
+    ``R = 128`` because the encoder is convolutional with a fixed input shape and
+    ONE architecture must serve canonical sizes 218 and 256 alike. 128 halves
+    cleanly five times down to a 4x4 feature map, and it sits within a factor of
+    two of what the pretrained backbones see (224, 299), so the degradation
+    reaches this encoder at a comparable amplitude: delta = 5% of width is 6.4 px
+    here against 11.2 px at 224.
+
+    Bicubic with antialias, matching CLIP and DINOv2. The antialias is not
+    cosmetic: 256 -> 128 and 218 -> 128 are both downsamples, and an aliased one
+    would stamp a resampling signature that differs between pools reaching the
+    encoder from different native resolutions (AFHQ arrives via 512 -> 256, CelebA-HQ
+    natively at 256).
+
+    Normalisation by the FIXED constant 0.5/0.5 -- [0,1] -> [-1,1] -- and not by
+    reference-set statistics. Reference statistics would make the transform
+    scenario-dependent, which is the one thing this pipeline must not be, and
+    would fold a fitted quantity into a stage that is supposed to be a constant.
+    [-1,1] also matches the decoder's tanh output.
+    """
+    return T.Compose([
+        T.Resize((resolution, resolution), interpolation=BICUBIC, antialias=True),
+        T.ToTensor(),
+        T.Normalize(DOMAIN_MEAN, DOMAIN_STD),
     ])
 
 
@@ -178,8 +252,23 @@ def dinov2_tensor_transform(resolution: int = 224, resize_to: int = 256) -> T.Co
     ])
 
 
+def domain_tensor_transform(resolution: int = DOMAIN_RESOLUTION) -> T.Compose:
+    """Tensor-space twin of :func:`domain_transform`. See it for the choices.
+
+    THIS IS THE PATH THAT MATTERS. The encoder is trained through this exact
+    Compose and embedded through it again, so training and inference see one map
+    rather than two implementations of one intention.
+    """
+    return T.Compose([
+        T.Resize((resolution, resolution), interpolation=BICUBIC, antialias=True),
+        ClampUnit(),
+        T.Normalize(DOMAIN_MEAN, DOMAIN_STD),
+    ])
+
+
 TENSOR_TRANSFORMS = {
     "inception": inception_tensor_transform,
     "clip": clip_tensor_transform,
     "dinov2": dinov2_tensor_transform,
+    "domain": domain_tensor_transform,
 }

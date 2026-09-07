@@ -56,7 +56,7 @@ sys.path.insert(0, REPO)
 
 from tailgen.data.registry import PAIRS, get_dataset
 from tailgen.degradation import default_sigma, degrade_uint8, displacement_pct, s_for_pct
-from tailgen.features.extractors import get_extractor
+from tailgen.features.extractors import get_extractor, list_extractors, needs_scenario
 from tailgen.data.registry import list_pairs
 from tailgen.features.preprocess import CANONICAL_SIZES, canonical_mode_for
 from tailgen.features.embed import embed
@@ -78,7 +78,11 @@ def dkey(d: float) -> str:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--scenario", default="ood-scenes", choices=list_pairs())
-    p.add_argument("--backbone", default="clip", choices=["clip", "inception", "dinov2"])
+    p.add_argument("--backbone", default="clip", choices=list_extractors(),
+                   help="Any registered extractor. A DOMAIN-TRAINED one (dae) is "
+                        "per-scenario: its checkpoint is looked up by --scenario and "
+                        "must exist, so train it first with "
+                        "experiments/train_domain_encoder.py.")
     p.add_argument("--n", type=int, default=10000, help="Size of Pr and of every Pg.")
     p.add_argument("--deltas", type=float, nargs="+", default=DEFAULT_DELTAS,
                    help="Degradation levels to cache, mean warp displacement as %% of "
@@ -96,6 +100,10 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--cache-dir", default=os.path.join(REPO, "cache"))
+    p.add_argument("--ckpt-dir", default=None,
+                   help="Where domain-trained checkpoints live (default: "
+                        "$TAILGEN_CKPT or ./checkpoints). Ignored by the pretrained "
+                        "backbones, which have no checkpoint of ours.")
     p.add_argument("--force", action="store_true", help="Rebuild from scratch.")
     args = p.parse_args()
 
@@ -135,10 +143,19 @@ def main() -> None:
     need_ref = "ref" not in have
     need_anom = max_anom > 0 and len(have.get("anom", ())) < max_anom
     todo = [d for d in deltas if dkey(d) not in have]
-    if not (need_ref or need_anom or todo):
+    # The arrays and the meta are two writes, and a crash between them leaves a
+    # complete cache with no provenance -- no model_id, so the guard above cannot
+    # tell which weights produced it, and no levels table, so the sweep records
+    # s_in as NaN. Treat that as work: falling through embeds nothing (every
+    # need_* is false) and rewrites both files, which costs one savez.
+    need_meta = not os.path.exists(meta_path) or "model_id" not in meta
+    if not (need_ref or need_anom or todo or need_meta):
         print(f"{tag} nothing to do -- cache already covers "
               f"deltas={deltas} max_alpha={args.max_alpha}", flush=True)
         return
+    if need_meta and not (need_ref or need_anom or todo):
+        print(f"{tag} arrays complete, meta missing -- rewriting metadata only",
+              flush=True)
 
     print(f"{tag} res={size}/{cmode} sigma={sigma:.2f}px  new deltas={todo}  "
           f"s_in={[round(s_of[d], 2) for d in todo]}  "
@@ -157,8 +174,29 @@ def main() -> None:
 
     mk = dict(canonical_size=size, canonical_mode=cmode, seed=args.seed,
               num_workers=args.workers, verbose=False)
-    fe = get_extractor(args.backbone, device=device)
+    # A domain-trained backbone is one procedure per scenario, so it is handed the
+    # scenario; the pretrained ones are one model for all of them and are not.
+    # Driven by the extractor's own needs_scenario flag, so registering another
+    # pretraining procedure needs no edit here.
+    fe_kwargs = dict(device=device)
+    if needs_scenario(args.backbone):
+        fe_kwargs.update(scenario=scenario, ckpt_dir=args.ckpt_dir)
+    fe = get_extractor(args.backbone, **fe_kwargs)
+    # Read off the extractor NOW, not at meta-writing time: `fe` is deleted after
+    # the last pool is embedded, to free the device before np.savez, and the meta
+    # block is written after that.
     model_id = getattr(fe, "model_id", args.backbone)
+    ckpt_meta = getattr(fe, "checkpoint_meta", None)
+    # THE WEIGHTS ARE PART OF THE CACHE'S IDENTITY. For a pretrained backbone the
+    # hub id settles it. For a domain-trained one, model_id carries the weight
+    # sha, and two runs of the same architecture on the same reference set have
+    # different ones -- so extending a cache with features from a different
+    # encoder has to be an error rather than a silent mixture of two spaces.
+    if meta.get("model_id") not in (None, model_id):
+        raise SystemExit(
+            f"{tag} existing cache was built with model_id={meta['model_id']!r}, this "
+            f"run has {model_id!r}. These are different feature spaces. Rerun with "
+            f"--force, or point --cache-dir elsewhere.")
 
     if need_ref:
         ref = materialize(inlier_ds, n=N, offset=0, **mk)
@@ -213,6 +251,10 @@ def main() -> None:
         "canonical_mode": cmode, "size": size, "sigma_px": sigma,
         "sigma_pct_of_width": 100.0 * sigma / size,
         "max_alpha": args.max_alpha, "n_anom": int(len(have["anom"])),
+        # None for the pretrained backbones; for a domain-trained one, the full
+        # provenance of the encoder -- weight sha, architecture, recipe, and the
+        # hash of the exact reference pool it was fitted on.
+        "checkpoint": ckpt_meta,
         "k": args.k, "batch_size": args.batch_size,
         "deltas": cached_deltas,
         # the degradation axis, same content as the real run's levels_<sc>.csv,

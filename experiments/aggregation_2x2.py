@@ -74,8 +74,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import torch
 
+from tailgen.data.registry import list_pairs
+from tailgen.features.extractors import list_extractors
+
 BACKBONE = "dinov2"
 SCENARIOS = ["ood-faces", "attribute-bald"]
+# The 2x2's default rows and column-family. Both are DEFAULTS, not the method:
+# --backbone re-runs the identical experiment in another feature space, which is
+# the only way to ask whether a row is flat because of the extractor rather than
+# the aggregator. Nothing about the scorer, the aggregators, the taus, the grid
+# or the calibration is a function of either flag.
 DEFAULT_ALPHAS = [0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1]
 DEFAULT_DELTAS = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
 DEFAULT_TAUS = [0.01, 0.02, 0.05, 0.10, 0.20, 0.50, 1.00]
@@ -166,7 +174,7 @@ def sha(a: np.ndarray) -> str:
     return hashlib.sha256(np.ascontiguousarray(a).tobytes()).hexdigest()[:16]
 
 
-def check_same_features(cache_dir, scenario, n, seed, feats) -> str:
+def check_same_features(cache_dir, scenario, backbone, n, seed, feats) -> str:
     """CHECK 5: the features here are byte-identical to the AD study's.
 
     Loaded through ad_separability's OWN loader rather than by re-reading the
@@ -174,7 +182,7 @@ def check_same_features(cache_dir, scenario, n, seed, feats) -> str:
     here as a hash mismatch instead of passing silently.
     """
     import ad_separability as AD
-    other = AD.load_cache(cache_dir, scenario, BACKBONE, n, seed)
+    other = AD.load_cache(cache_dir, scenario, backbone, n, seed)
     bad = [k for k in ("ref", "anom") if k not in other or sha(other[k]) != sha(feats[k])]
     if bad:
         raise SystemExit(f"[{scenario}] features differ from ad_separability's for {bad}")
@@ -183,8 +191,15 @@ def check_same_features(cache_dir, scenario, n, seed, feats) -> str:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--scenarios", nargs="+", default=SCENARIOS, choices=SCENARIOS,
-                   help="The 2x2's two rows. Deliberately not the full registry.")
+    p.add_argument("--scenarios", nargs="+", default=SCENARIOS, choices=list_pairs(),
+                   help="The 2x2's rows. Defaults to the separable/non-separable "
+                        "pair; the attribute-* siblings are the other rows worth "
+                        "asking for.")
+    p.add_argument("--backbone", default=BACKBONE, choices=list_extractors(),
+                   help="The feature space. dinov2 is the main-paper figure's. Point "
+                        "it at a domain-trained backbone (dae) to re-run this exact "
+                        "2x2 on features fitted to the reference set -- same scorer, "
+                        "same aggregators, same taus, same grid, same calibration.")
     p.add_argument("--n", type=int, default=9500, help="Must match the cache.")
     p.add_argument("--seed", type=int, default=0, help="Must match the cache.")
     p.add_argument("--alphas", type=float, nargs="+", default=DEFAULT_ALPHAS)
@@ -217,6 +232,7 @@ def main() -> None:
     p.add_argument("--out", default=os.path.join(REPO, "output", "aggregation_2x2"))
     p.add_argument("--device", default="cuda:0")
     args = p.parse_args()
+    bb = args.backbone
 
     device = args.device if torch.cuda.is_available() else "cpu"
     os.makedirs(args.out, exist_ok=True)
@@ -229,9 +245,9 @@ def main() -> None:
     from sweep_grid import load_cache
 
     for sc in args.scenarios:
-        tag = f"[agg {sc}/{BACKBONE}@{device}]"
-        feats, meta, npz = load_cache(args.cache_dir, sc, BACKBONE, args.n, args.seed)
-        ref_hash = check_same_features(args.cache_dir, sc, args.n, args.seed, feats)
+        tag = f"[agg {sc}/{bb}@{device}]"
+        feats, meta, npz = load_cache(args.cache_dir, sc, bb, args.n, args.seed)
+        ref_hash = check_same_features(args.cache_dir, sc, bb, args.n, args.seed, feats)
         f_ref, f_anom = feats["ref"], feats["anom"]
         N = len(f_ref)
         if N != args.n:
@@ -304,16 +320,16 @@ def main() -> None:
                 row = {"scenario": sc, "alpha": a, "delta_pct": d,
                        "s_in": s_of.get(d, float("nan")), "n_inliers": n_in,
                        "n_anomalies": n_anom, "n_total": N,
-                       f"{BACKBONE}_knn_mean_raw": agg["mean"],
-                       f"{BACKBONE}_knn_mean": agg["mean"] / ref_agg["mean"]}
+                       f"{bb}_knn_mean_raw": agg["mean"],
+                       f"{bb}_knn_mean": agg["mean"] / ref_agg["mean"]}
                 for t in taus:
                     kt = tkey(t)
-                    row[f"{BACKBONE}_knn_tail_raw_{kt}"] = agg[kt]
+                    row[f"{bb}_knn_tail_raw_{kt}"] = agg[kt]
                     # Calibrated against the REAL data's own tail at the same
                     # tau, so the number is dimensionless and 1.0 means "as
                     # heavy-tailed as the reference".
-                    row[f"{BACKBONE}_knn_tail_{kt}"] = agg[kt] / ref_agg[kt]
-                    row[f"{BACKBONE}_ref_tail_{kt}"] = ref_agg[kt]
+                    row[f"{bb}_knn_tail_{kt}"] = agg[kt] / ref_agg[kt]
+                    row[f"{bb}_ref_tail_{kt}"] = ref_agg[kt]
                 rows.append(row)
             # Written after each delta level, so an interrupted run keeps its work.
             pd.DataFrame(rows).to_csv(csv_path, index=False)
@@ -328,7 +344,7 @@ def main() -> None:
         # and every contour drawn from it would be meaningless.
         base = df[(df.alpha == 0) & (df.delta_pct == 0)]
         if len(base):
-            for c in [f"{BACKBONE}_knn_mean"] + [f"{BACKBONE}_knn_tail_{tkey(t)}"
+            for c in [f"{bb}_knn_mean"] + [f"{bb}_knn_tail_{tkey(t)}"
                                                  for t in taus]:
                 v = float(base[c].iloc[0])
                 if not 0.85 <= v <= 1.15:
@@ -337,14 +353,14 @@ def main() -> None:
                         f"clean pool should match the reference tail -- suspect the "
                         f"calibration or the pool assembly.")
             print(f"{tag} clean-pool calibration OK "
-                  f"({', '.join(f'{c.split(chr(95))[-1]}={float(base[c].iloc[0]):.3f}' for c in [f'{BACKBONE}_knn_mean'] + [f'{BACKBONE}_knn_tail_{tkey(t)}' for t in taus])})",
+                  f"({', '.join(f'{c.split(chr(95))[-1]}={float(base[c].iloc[0]):.3f}' for c in [f'{bb}_knn_mean'] + [f'{bb}_knn_tail_{tkey(t)}' for t in taus])})",
                   flush=True)
 
         # ---- FD, joined from the finished sweep. Never recomputed here.
         src = os.path.join(args.grid_in, f"grid_{sc}.csv")
         if not os.path.exists(src):
             raise SystemExit(f"{tag} no finished sweep at {src} to take dinov2_fd from")
-        g = pd.read_csv(src)[["alpha", "delta_pct", f"{BACKBONE}_fd"]]
+        g = pd.read_csv(src)[["alpha", "delta_pct", f"{bb}_fd"]]
         # CHECK 6: the join must cover every cell. Rounded keys because the two
         # CSVs were written by different float formatters.
         for f in (df, g):
@@ -352,15 +368,15 @@ def main() -> None:
             f["delta_pct"] = f["delta_pct"].round(6)
         n_before = len(df)
         df = df.merge(g, on=["alpha", "delta_pct"], how="left", validate="one_to_one")
-        n_na = int(df[f"{BACKBONE}_fd"].isna().sum())
+        n_na = int(df[f"{bb}_fd"].isna().sum())
         if len(df) != n_before or n_na:
             raise SystemExit(
                 f"{tag} FD join is incomplete: {n_na} of {len(df)} cells have no "
-                f"{BACKBONE}_fd in {src}. Refusing to write a grid with holes in it.")
+                f"{bb}_fd in {src}. Refusing to write a grid with holes in it.")
         # Column order per the schema: identity, then FD, then mean, then tails.
         head = ["scenario", "alpha", "delta_pct", "s_in", "n_inliers", "n_anomalies",
-                "n_total", f"{BACKBONE}_fd", f"{BACKBONE}_knn_mean",
-                f"{BACKBONE}_knn_mean_raw"]
+                "n_total", f"{bb}_fd", f"{bb}_knn_mean",
+                f"{bb}_knn_mean_raw"]
         df = df[head + [c for c in df.columns if c not in head]]
         df.to_csv(csv_path, index=False)
         print(f"{tag} {len(df)} cells, FD joined from {os.path.basename(src)} "

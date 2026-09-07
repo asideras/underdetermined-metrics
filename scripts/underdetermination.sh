@@ -30,7 +30,10 @@ done
 python - "$OUT" "$SCENARIOS" "$BACKBONES" <<'PY'
 import os, sys, pandas as pd
 out, scenarios, backbones = sys.argv[1], sys.argv[2].split(), sys.argv[3].split()
-KEY = ["scenario","alpha","delta_pct","s_in","n_inliers","n_anomalies","n_total"]
+# Identity columns only. s_in is DERIVED from delta_pct and is a float computed
+# independently per backbone, so two evaluations of one formula can land 1 ULP
+# apart and silently orphan rows -- see experiments/merge_backbone_grid.py.
+KEY = ["scenario","alpha","delta_pct"]
 for sc in scenarios:
     merged = None
     for bb in backbones:
@@ -39,8 +42,12 @@ for sc in scenarios:
         # perturbs the last digit of the per-backbone numbers on the way into
         # the merged grid, and then anything joining on those columns misses.
         d = pd.read_csv(p, float_precision="round_trip")
-        cols = KEY + [c for c in d.columns if c.startswith(f"{bb}_")]
-        merged = d[cols] if merged is None else merged.merge(d[cols], on=KEY, how="outer")
+        for c in ("alpha", "delta_pct"):
+            d[c] = d[c].round(6)
+        extra = [c for c in ("s_in","n_inliers","n_anomalies","n_total") if c in d.columns]
+        cols = KEY + (extra if merged is None else []) + [c for c in d.columns if c.startswith(f"{bb}_")]
+        merged = d[cols] if merged is None else merged.merge(
+            d[cols], on=KEY, how="outer", validate="one_to_one")
     merged.to_csv(os.path.join(out, f"grid_{sc}.csv"), index=False)
     # the degradation axis is backbone-independent; keep one copy
     lv = os.path.join(out, f"_{backbones[0]}", f"levels_{sc}.csv")

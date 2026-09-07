@@ -83,6 +83,13 @@ def main() -> None:
                          "already uses. Figure B is the argument that it is not tuned.")
     ap.add_argument("--taus", type=float, nargs="+", default=DEFAULT_TAUS)
     ap.add_argument("--scenarios", nargs="+", default=SCENARIOS)
+    ap.add_argument("--backbone", default=BACKBONE,
+                    help="Which backbone's columns to draw. Must match the --backbone "
+                         "the grid in --in was written with.")
+    ap.add_argument("--suffix", default="",
+                    help="Appended to the figure filenames, e.g. '_dae'. A second "
+                         "backbone's 2x2 is a DIFFERENT figure, not a redraw of this "
+                         "one, so it needs its own file rather than to overwrite it.")
     ap.add_argument("--with-fd", action="store_true",
                     help="Add an FD column to Figure A. Off: FD is already the first "
                          "panel of the main-text figure and the numbers here are joined "
@@ -95,22 +102,23 @@ def main() -> None:
                          "the tail column).")
     ap.add_argument("--dpi", type=int, default=300)
     args = ap.parse_args()
+    bb = args.backbone
     os.makedirs(args.out, exist_ok=True)
 
     tail_col = f"knn_tail_{tkey(args.tau)}"
     stats = ["fd", "knn_mean", tail_col]
 
     # ---- the numbers, by Figure 2's own estimator ----
-    t = X.exchange_rates(args.inp, args.scenarios, [BACKBONE], stats)
+    t = X.exchange_rates(args.inp, args.scenarios, [bb], stats)
     t["definition"] = RATE_DEF
     t["units"] = "%width per point of alpha"
-    t.to_csv(os.path.join(args.inp, "slope_table.csv"), index=False)
+    t.to_csv(os.path.join(args.inp, f"slope_table{args.suffix}.csv"), index=False)
 
-    by_tau = X.exchange_rates(args.inp, args.scenarios, [BACKBONE],
+    by_tau = X.exchange_rates(args.inp, args.scenarios, [bb],
                               ["fd", "knn_mean"] + [f"knn_tail_{tkey(x)}"
                                                     for x in args.taus])
     by_tau["definition"] = RATE_DEF
-    by_tau.to_csv(os.path.join(args.inp, "slope_by_tau.csv"), index=False)
+    by_tau.to_csv(os.path.join(args.inp, f"slope_by_tau{args.suffix}.csv"), index=False)
 
     tab = t.pivot_table(index="scenario", columns="stat", values="rate").reindex(
         index=[s for s in args.scenarios], columns=stats)
@@ -131,7 +139,7 @@ def main() -> None:
         alphas = sorted(df.alpha.unique())
         deltas = sorted(df.delta_pct.unique())
         for j, m in enumerate(cols):
-            ax, c = axes[i][j], f"{BACKBONE}_{m}"
+            ax, c = axes[i][j], f"{bb}_{m}"
             base = "knn_tail" if m.startswith("knn_tail") else m
             r = t.loc[(t.scenario == sc) & (t.stat == m), "rate"]
             # The metric heads the column and the rate sits under every panel,
@@ -156,14 +164,14 @@ def main() -> None:
                 # Extractor over scenario, rotated into the left margin: the
                 # main-text figure's row label, verbatim, so the two figures key
                 # to each other without the reader re-learning the layout.
-                ax.annotate(f"{P.PRETTY_BB.get(BACKBONE, BACKBONE)}\n"
+                ax.annotate(f"{P.PRETTY_BB.get(bb, bb)}\n"
                             f"{P.PRETTY_SC.get(sc, sc)}",
                             xy=(0, 0.5), xytext=(-0.26, 0.5),
                             xycoords="axes fraction", textcoords="axes fraction",
                             rotation=90, va="center", ha="center",
                             fontsize=12, fontweight="bold")
     fig.tight_layout()
-    a_path = os.path.join(args.out, "aggregation_2x2.png")
+    a_path = os.path.join(args.out, f"aggregation_2x2{args.suffix}.png")
     fig.savefig(a_path, dpi=args.dpi, bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
 
@@ -174,7 +182,11 @@ def main() -> None:
     ax.axvspan(0.01, 0.10, color="0.88", zorder=0)
     ax.text(0.032, 0.02, r"$\tau=\alpha$", fontsize=8, color="0.35",
             ha="center", transform=ax.get_xaxis_transform())
-    for sc, colour in zip(args.scenarios, [X.PALETTE[0], X.PALETTE[1]]):
+    # Cycle the palette rather than naming two entries: zip() against a
+    # two-element list silently DROPS a third scenario from the figure.
+    for sc, colour in zip(args.scenarios,
+                          [X.PALETTE[i % len(X.PALETTE)]
+                           for i in range(len(args.scenarios))]):
         v = [by_tau.loc[(by_tau.scenario == sc)
                         & (by_tau.stat == f"knn_tail_{tkey(x)}"), "rate"]
              .pipe(lambda z: z.iloc[0] if len(z) else np.nan) for x in args.taus]
@@ -213,13 +225,13 @@ def main() -> None:
         ax.spines[sp].set_visible(False)
     ax.legend(fontsize=7, frameon=False, ncol=2)
     fig.tight_layout()
-    b_path = os.path.join(args.out, "aggregation_tau.png")
+    b_path = os.path.join(args.out, f"aggregation_tau{args.suffix}.png")
     fig.savefig(b_path, dpi=args.dpi, bbox_inches="tight")
     plt.close(fig)
 
     print(f"\n-> {a_path}\n-> {b_path}\n"
-          f"-> {os.path.join(args.inp, 'slope_table.csv')}\n"
-          f"-> {os.path.join(args.inp, 'slope_by_tau.csv')}")
+          f"-> {os.path.join(args.inp, f'slope_table{args.suffix}.csv')}\n"
+          f"-> {os.path.join(args.inp, f'slope_by_tau{args.suffix}.csv')}")
 
 
 if __name__ == "__main__":

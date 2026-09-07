@@ -27,6 +27,15 @@ WHAT TO LOOK FOR
     the region the NEXT stage keeps; everything outside it is discarded.
   * ``kept`` in the printed table is the fraction of the native frame's pixels
     that survive to the backbone, measured by area in native coordinates.
+  * THE DOMAIN ROW IS THE ONE TO AUDIT. The pretrained backbones inherit their
+    stage-2 transform; the domain-trained one had to choose, so its row is the
+    one where a reviewer looks for a thumb on the scale. Two things are visible
+    in it directly: it has NO red rectangle at any stage -- it discards nothing
+    the canonicalisation kept, where CLIP and DINOv2 both centre-crop (a no-op
+    here only because stage 1 already made the frame square) -- and its final
+    panel is SMALLER than theirs, 128 against 224 and 299. The resolution is a
+    handicap, not an advantage: it is strictly less signal, and fine structure
+    like an eyeglass frame is the first thing a downsample costs.
 
 Run::
 
@@ -62,12 +71,22 @@ from tailgen.features.preprocess import (
 from tailgen.features.preprocess import (
     clip_transform,
     dinov2_transform,
+    domain_tensor_transform,
+    domain_transform,
     inception_transform,
 )
+from tailgen.features.domain import DOMAIN_BACKBONES
 
-BACKBONES = ("inception", "clip", "dinov2")
+# The pretrained three, then every registered domain-trained procedure. All of
+# the latter share ONE stage-2 transform -- that is the point of it -- so they
+# map to the same pair of factories; what differs between them is the weights,
+# which move no pixels and so do not appear in this figure.
+BACKBONES = ("inception", "clip", "dinov2") + tuple(DOMAIN_BACKBONES)
 PIL_TRANSFORMS = {"inception": inception_transform, "clip": clip_transform,
-                  "dinov2": dinov2_transform}
+                  "dinov2": dinov2_transform,
+                  **{t: domain_transform for t in DOMAIN_BACKBONES}}
+TENSOR_BY_BACKBONE = {**TENSOR_TRANSFORMS,
+                      **{t: domain_tensor_transform for t in DOMAIN_BACKBONES}}
 
 # Transforms that move pixels. Anything else (ToTensor, Normalize) is a no-op for
 # geometry and is skipped rather than applied, so no panel is false-coloured.
@@ -138,7 +157,7 @@ def trace(img: Image.Image, scenario: str, backbone: str, path: str):
         # exactly materialize.T_uint8 -> embed(): uint8 CHW, then float in [0,1]
         cur = torch.from_numpy(np.array(canon.convert("RGB"), dtype=np.uint8))
         cur = cur.permute(2, 0, 1).contiguous().float().div_(255.0)
-        ops = TENSOR_TRANSFORMS[backbone]().transforms
+        ops = TENSOR_BY_BACKBONE[backbone]().transforms
     else:
         cur = canon
         ops = PIL_TRANSFORMS[backbone]().transforms

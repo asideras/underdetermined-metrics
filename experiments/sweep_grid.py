@@ -40,6 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import torch
 
 from tailgen.data.registry import list_pairs
+from tailgen.features.extractors import list_extractors
 
 from cache_features import DEFAULT_DELTAS, cache_paths, dkey
 from tailgen.metrics.registry import METRICS, PARAMS, Ctx, ReferenceStats, knn_radii
@@ -64,7 +65,9 @@ def load_cache(cache_dir: str, scenario: str, backbone: str, n: int, seed: int):
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--scenario", default="ood-scenes", choices=list_pairs())
-    p.add_argument("--backbone", default="clip", choices=["clip", "inception", "dinov2"])
+    p.add_argument("--backbone", default="clip", choices=list_extractors(),
+                   help="Any registered extractor, including a domain-trained one -- "
+                        "this stage only reads the cache that backbone wrote.")
     p.add_argument("--n", type=int, default=10000, help="Must match the cache.")
     p.add_argument("--seed", type=int, default=0, help="Must match the cache.")
     p.add_argument("--alphas", type=float, nargs="+", default=DEFAULT_ALPHAS)

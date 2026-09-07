@@ -98,6 +98,7 @@ sys.path.insert(0, REPO)
 warnings.filterwarnings("ignore")
 
 from tailgen.data.registry import list_pairs
+from tailgen.features.extractors import STANDARD_BACKBONES, list_extractors
 
 from sklearn.covariance import LedoitWolf
 from sklearn.decomposition import PCA
@@ -277,7 +278,10 @@ def main() -> None:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scenarios", nargs="+", default=list_pairs(), choices=list_pairs())
     ap.add_argument("--backbones", nargs="+", default=["clip"],
-                    choices=["clip", "inception", "dinov2"])
+                    choices=list_extractors(),
+                    help="Any registered extractor whose cache exists. A "
+                         "domain-trained one (dae) is read exactly like a pretrained "
+                         "one: this study never touches an image, only the cache.")
     ap.add_argument("--deltas", type=float, nargs="+", default=None,
                     help="Degradation levels to evaluate. Default: every level the "
                          "cache holds. Must be a subset of them -- the warp is a "

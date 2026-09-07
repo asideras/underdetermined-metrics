@@ -1,13 +1,18 @@
-"""Feature extractors: Inception-V3 (FID weights), CLIP and DINOv2."""
+"""Feature extractors: Inception-V3 (FID weights), CLIP, DINOv2 -- and, from
+``tailgen.features.domain``, any encoder trained on a scenario's own
+reference set. Registered here so every experiment reaches all of them
+through one name -> extractor map."""
 
 from __future__ import annotations
 
-from typing import Optional
+from functools import partial
+from typing import Callable, Optional
 
 import torch
 import torch.nn as nn
 from torchvision import transforms as T
 
+from .base import FeatureExtractor
 from .preprocess import (
     clip_tensor_transform,
     clip_transform,
@@ -16,35 +21,6 @@ from .preprocess import (
     inception_tensor_transform,
     inception_transform,
 )
-
-
-class FeatureExtractor(nn.Module):
-    """Common interface: ``transform`` for PIL input, ``forward`` for a batch."""
-
-    name: str = "base"
-    dim: int = 0
-
-    def __init__(self, device: str | torch.device = "cuda", dtype: torch.dtype = torch.float32):
-        super().__init__()
-        self.device = torch.device(device if torch.cuda.is_available() or "cpu" in str(device) else "cpu")
-        self.dtype = dtype
-
-    @property
-    def transform(self) -> T.Compose:
-        """Preprocessing for a single PIL image."""
-        raise NotImplementedError
-
-    @property
-    def tensor_transform(self) -> T.Compose:
-        """Preprocessing for a batched float tensor in [0, 1]."""
-        raise NotImplementedError
-
-    @torch.no_grad()
-    def forward(self, batch: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError
-
-    def __repr__(self) -> str:  # pragma: no cover - cosmetic
-        return f"{type(self).__name__}(name={self.name!r}, dim={self.dim})"
 
 
 class InceptionFE(FeatureExtractor):
@@ -170,7 +146,38 @@ class DINOv2FE(FeatureExtractor):
         return out.last_hidden_state[:, 0]  # CLS token
 
 
-EXTRACTORS = {"inception": InceptionFE, "clip": CLIPFE, "dinov2": DINOv2FE}
+# ---------------------------------------------------------------------------
+# The registry. Pretrained backbones, then every registered domain-trained
+# procedure -- one entry per procedure, NOT per scenario: the scenario is an
+# argument, because the same procedure is run separately on each reference set.
+# ---------------------------------------------------------------------------
+from .domain import DOMAIN_BACKBONES, DomainFE  # noqa: E402  (needs FeatureExtractor)
+
+EXTRACTORS: dict[str, Callable[..., FeatureExtractor]] = {
+    "inception": InceptionFE, "clip": CLIPFE, "dinov2": DINOv2FE,
+}
+for _tag in DOMAIN_BACKBONES:
+    EXTRACTORS[_tag] = partial(DomainFE, _tag)
+
+#: The pretrained backbones, in the order the paper reports them. Kept apart
+#: from EXTRACTORS so a script can default to "the three standard ones" while
+#: still ACCEPTING a domain-trained name on the command line.
+STANDARD_BACKBONES = ["clip", "inception", "dinov2"]
+
+
+def list_extractors() -> list[str]:
+    """Every registered backbone name -- the choices a --backbone flag accepts."""
+    return list(EXTRACTORS)
+
+
+def needs_scenario(name: str) -> bool:
+    """Must this extractor be told which scenario it is being built for?
+
+    True exactly for the domain-trained ones, whose weights are the scenario.
+    Read by cache_features.py, so registering a new procedure needs no edit
+    there.
+    """
+    return name in DOMAIN_BACKBONES
 
 
 def get_extractor(name: str, **kwargs) -> FeatureExtractor:

@@ -88,7 +88,11 @@ def main() -> None:
     args = ap.parse_args()
 
     ref = pd.read_csv(os.path.join(args.inp, "verticality_by_metric.csv"))
-    scenarios = sorted(set(ref.scenario) - set(args.drop))
+    # Fixed order, not alphabetical: the bars have to line up with the other
+    # main-text figures for the reader to carry a scenario across them.
+    keep = set(ref.scenario) - set(args.drop)
+    scenarios = ([s_ for s_ in P.SCENARIO_ORDER if s_ in keep]
+                 + sorted(keep - set(P.SCENARIO_ORDER)))
     backbones = [b for b in P.BACKBONE_ORDER if b in set(ref.backbone)]
     stats = [s for s in P.METRIC_ORDER if s in set(ref.stat)
              and s not in args.drop_metrics and s not in args.methods]

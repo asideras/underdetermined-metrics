@@ -31,7 +31,11 @@ LOWER_IS_BETTER = {"fd": True, "precision": False, "recall": False,
                    "density": False, "coverage": False}
 
 PRETTY_BB = {"inception": "Inception (InceptionV3)", "clip": "CLIP (ViT-B/32)",
-             "dinov2": "DINOv2 (ViT-L/14)"}
+             "dinov2": "DINOv2 (ViT-L/14)",
+             # Domain-trained: no hub id to name, so the label says what it was
+             # fitted on. The scenario is the row's other line already, so the
+             # pairing reads "an autoencoder trained on THIS reference set".
+             "dae": "AE on ref (conv, d=256)"}
 PRETTY_M = {"fd": "FD", "precision": "Precision", "recall": "Recall",
             "density": "Density", "coverage": "Coverage"}
 
@@ -39,7 +43,18 @@ PRETTY_SC = {"attribute-bald": "bald", "attribute-glasses": "glasses",
              "ood-faces": "faces", "ood-scenes": "scenes",
              "count-shapes": "shapes"}
 
-BACKBONE_ORDER = ["inception", "clip", "dinov2"]
+# Grouped by what the anomaly IS -- the two out-of-distribution scenarios, then
+# the two attribute edits, then the counting one -- so the separable cases and
+# the unreadable ones form adjacent blocks instead of being interleaved by
+# alphabet. Every main-text figure orders its scenarios by this.
+SCENARIO_ORDER = ["ood-faces", "ood-scenes", "attribute-bald",
+                  "attribute-glasses", "count-shapes"]
+
+# The pretrained three, then any domain-trained backbone. Rows are drawn only
+# for backbones whose columns are actually in the grid, so listing "dae" here
+# costs nothing until a dae cache has been swept and everything to do with the
+# pretrained figures is unchanged.
+BACKBONE_ORDER = ["inception", "clip", "dinov2", "dae"]
 METRIC_ORDER = ["fd", "precision", "density", "recall", "coverage"]
 
 
