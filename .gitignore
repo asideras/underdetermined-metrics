@@ -35,3 +35,7 @@ output/**/*.png
 # Third-party source needed only to unpickle the StyleGAN2 checkpoint
 # (NVlabs/stylegan3). Re-cloned by scripts/get_stylegan2.sh.
 /vendor/
+*.npy
+*.npz
+*.png
+*.tex

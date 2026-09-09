@@ -236,6 +236,67 @@ TAG=dae224 ./scripts/domain_2x2.sh
 If the contours move the same way at 224 as at 128, input resolution is not what
 moved them.
 
+### How long to train, and what selects it
+
+The first `dae` run used the fixed-budget spec: all `n` reference images, 200
+epochs, cosine to completion, nothing held back because nothing selected on a
+held-out number. Its own checkpoints show that this was the wrong budget.
+Reconstruction MSE on the generalisation slice -- 1000 images from the inlier
+pool, never trained on -- bottoms out early and then climbs, while the train MSE
+keeps falling:
+
+| checkpoint | best gen MSE | at epoch | gen MSE at 200 | train/gen gap at 200 |
+|---|---|---|---|---|
+| `attribute-bald` | 0.02522 | 70 | 0.02954 (+17%) | 3.3x |
+| `attribute-glasses` | 0.02348 | 60 | 0.02722 (+16%) | 3.2x |
+| `ood-faces` | 0.02258 | 60 | 0.02624 (+16%) | 2.9x |
+| `ood-scenes` | 0.04642 | 40 | 0.05838 (+26%) | 2.6x |
+| `count-shapes` | 0.00246 | 200 | 0.00246 | 9.9x |
+
+Four of the five encoders were therefore shipped from the *worst*-generalising
+point on their own curve, and every number measured through them -- the
+separability study, the 2x2, the sweep -- was measured through an encoder that
+had begun memorising its 9500 training images. That is a defect in the recipe,
+not a finding about domain-trained extractors, and it has to be removed before
+the flat `attribute-*` contours in that space mean anything.
+
+`dae-es` is the same architecture, objective, transform, seed and budget, with
+the epoch chosen instead of fixed:
+
+```bash
+TAG=dae-es VAL_FRAC=0.05 PATIENCE=20 ./scripts/train_domain_encoders.sh
+TAG=dae-es ./scripts/domain_2x2.sh
+```
+
+A held-out slice is evaluated every epoch, training stops after `PATIENCE`
+epochs without an improvement, and the **argmin-val** weights are written rather
+than the last ones. The `selection` block in the checkpoint records the
+criterion, the budget, the epoch actually selected, and the last epoch, so a
+reader can see how far apart the two were; it travels into the cache meta with
+the rest of `checkpoint`, which means a cache always names the epoch its encoder
+came from.
+
+**The criterion comes off the reference set, never the inlier pool.** Both are
+held out from the optimiser, so either would work numerically, but the inlier
+pool is what the experiment scores on: stopping on it would tune the extractor
+against the measurement, which is a subtler leak than the one training on all
+`n` avoids. `--early-stop-patience` refuses to run without `--val-frac > 0` for
+exactly this reason. The `--gen-check` number is still reported every epoch and
+still selected on by nothing, which is what keeps it an honest read-out.
+
+**A separate tag, not a retrain in place.** The fixed-budget-versus-selected
+comparison *is* the result here, and overwriting `checkpoints/dae` would leave
+nothing to compare against -- besides invalidating the five caches already built
+from those weights, which `cache_features.py` would then refuse to extend.
+
+**One caveat, stated rather than hidden.** The cosine schedule is laid out over
+the full `--epochs` budget, so a run that stops at epoch 80 of 200 never reaches
+the annealed low-LR regime; `selection.schedule_completed` records whether it
+did. The weights written are still the best point the run reached under the only
+criterion allowed to select. If a stop lands very early, the follow-up is to
+re-run with `--epochs` set to the stopping epoch so the schedule completes over
+the budget actually used.
+
 ### Checkpoint identity
 
 `facebook/dinov2-large` names one set of weights forever; a domain-trained

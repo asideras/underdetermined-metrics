@@ -57,6 +57,7 @@ def compute_prdc(
     real_radii: Optional[np.ndarray] = None,
     fake_radii: Optional[np.ndarray] = None,
     chunk: int = 2048,
+    return_per_sample: bool = False,
 ) -> Dict[str, float]:
     """Compute precision, recall, density and coverage.
 
@@ -65,6 +66,19 @@ def compute_prdc(
 
     ``real_radii`` may be passed in when the reference set is fixed across many
     calls (as in a sweep), which is the dominant cost otherwise.
+
+    ``return_per_sample`` additionally returns, under the key ``per_sample``, the
+    UNREDUCED vector behind each of the four numbers. All four are means -- that
+    is the whole reason a rare defect is bounded in what it can do to them -- so
+    the vector is what a bootstrap has to resample. Precision and density are
+    per-FAKE-sample and recall and coverage are per-REAL-sample, which is also
+    the reason the two pairs must be resampled separately: a confidence interval
+    on precision is a statement about drawing another Pg, and one on recall is a
+    statement about drawing another Pr.
+
+    It costs one host transfer of four vectors and changes none of the returned
+    means, so it is off by default only to keep a sweep's inner loop allocating
+    nothing it will not read.
     """
     real = np.asarray(real, dtype=np.float32)
     fake = np.asarray(fake, dtype=np.float32)
@@ -98,7 +112,7 @@ def compute_prdc(
         real_covered[sl] = inside_real.any(dim=1)
         real_in_fake_any[sl] = inside_fake.any(dim=1)
 
-    return {
+    out = {
         # float64 reductions: a float32 mean over 10k elements carries ~1e-7
         # relative error, which is enough to make a sweep's cells disagree at
         # the 6th decimal between runs on different hardware.
@@ -107,3 +121,14 @@ def compute_prdc(
         "density": float(fake_in_real_cnt.mean() / float(nearest_k)),
         "coverage": float(real_covered.double().mean()),
     }
+    if return_per_sample:
+        # The four vectors these means reduce. Returned in the SAME dtypes the
+        # reductions used, so `per_sample[k].mean()` reproduces `out[k]` exactly
+        # rather than to within a float32 rounding -- asserted by the caller.
+        out["per_sample"] = {
+            "precision": fake_in_real_any.double().cpu().numpy(),
+            "recall": real_in_fake_any.double().cpu().numpy(),
+            "density": (fake_in_real_cnt / float(nearest_k)).cpu().numpy(),
+            "coverage": real_covered.double().cpu().numpy(),
+        }
+    return out

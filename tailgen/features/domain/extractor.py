@@ -49,6 +49,20 @@ class DomainBackbone:
     #: against pointing a tag at a directory of the wrong thing.
     archs: tuple = ("conv_ae",)
 
+    def __post_init__(self) -> None:
+        # NO UNDERSCORE IN A TAG. The sweep writes its columns as
+        # f"{backbone}_{metric}" and merge_backbone_grid.py folds a backbone's
+        # columns in by scanning for the prefix f"{tag}_", so a tag containing
+        # "_" is ambiguous with a shorter tag plus a metric: "dae_es_fd" cannot
+        # be told from tag "dae" with a metric "es_fd", and merging "dae" would
+        # silently adopt -- and then drop -- the other backbone's columns.
+        # Hyphens are what the scenario names already use and are unambiguous.
+        if "_" in self.tag:
+            raise ValueError(
+                f"domain backbone tag {self.tag!r} contains '_', which collides "
+                f"with the f'{{tag}}_{{metric}}' column convention. Use '-' "
+                f"instead: {self.tag.replace('_', '-')!r}")
+
 
 DOMAIN_BACKBONES: dict[str, DomainBackbone] = {
     "dae": DomainBackbone(
@@ -66,6 +80,28 @@ DOMAIN_BACKBONES: dict[str, DomainBackbone] = {
     # instead of one overwriting the other.
     #
     #   ./scripts/train_domain_encoders.sh   # TAG=dae224 EXTRA="--resolution 224"
+    # THE SAME PROCEDURE, STOPPED AT THE RIGHT EPOCH. `dae` was trained on the
+    # fixed 200-epoch budget with nothing held back, and its own checkpoints
+    # record what that cost: reconstruction MSE on the generalisation slice
+    # bottoms out at epoch 40--70 and then climbs 15--25% while the train MSE
+    # keeps falling. So every `dae` number is measured on an encoder past the
+    # point where it stopped generalising. This tag is the same architecture,
+    # objective, transform and seed, selected on a held-out slice of the
+    # REFERENCE set instead of at a fixed epoch.
+    #
+    # A separate tag rather than a retrain in place, for the usual reason: the
+    # comparison IS the result, and overwriting `dae` would leave nothing to
+    # compare against -- and would invalidate the caches already built from it.
+    #
+    #   TAG=dae-es EXTRA="--val-frac 0.05 --early-stop-patience 20" \
+    #     ./scripts/train_domain_encoders.sh
+    #   TAG=dae-es ./scripts/domain_2x2.sh
+    "dae-es": DomainBackbone(
+        tag="dae-es",
+        desc="the dae architecture and objective, early-stopped on a held-out "
+             "slice of the reference set instead of run to a fixed epoch budget",
+        archs=("conv_ae",),
+    ),
     "dae224": DomainBackbone(
         tag="dae224",
         desc="the dae architecture and objective at 224px -- the resolution control",

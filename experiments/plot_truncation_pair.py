@@ -123,6 +123,34 @@ def draw(args) -> str:
                      px, np.array([cp[float(p)] for p in px]),
                      ax_, np.array([ca[float(a)] for a in ax_])))
 
+    if not getattr(args, "no_match_alpha", False):
+        # CVaR AT THE TRUE DEFECT RATE. Each alpha cell is aggregated over a window
+        # of exactly its own contaminated fraction, so the statistic is asked to
+        # average the samples the defect actually put there and nothing else.
+        #
+        # THIS IS AN ORACLE AND MUST BE LABELLED ONE. tau = alpha uses the
+        # ground-truth contamination rate, which nobody has at test time -- it is
+        # the CEILING of what this aggregator could do if the rate were known, not
+        # an operating point. The fixed-tau column beside it is the honest one.
+        #
+        # Both the numerator and the denominator move with tau, since the
+        # reference tail is recalibrated at each window; that is what keeps 1.0
+        # meaning "as heavy-tailed as the real data" at every point of the curve.
+        a_lo = float(min(a for a in rare["alpha"] if a > 0))
+        ax_, av = [], []
+        for a in rare["alpha"]:
+            a = float(a)
+            if a not in s_alpha:
+                continue
+            # alpha = 0 has no defect and no matched window; it is drawn at the
+            # smallest window the curve uses, so the baseline is the same
+            # statistic as its first data point rather than an undefined one.
+            t = a if a > 0 else a_lo
+            ax_.append(a)
+            av.append(cvar(s_alpha[a], t) / cvar(s_ref, t))
+        cols.append((r"$A_{knn}$ CVaR$_{\tau=\alpha}$" "\n" r"(oracle $\tau$)",
+                     TAIL_COLOUR, None, None, np.array(ax_), np.array(av)))
+
     n = len(cols)
     fig, axes = plt.subplots(2, n, figsize=(1.85 * n, 5.1), squeeze=False)
     psi_clean = float(rare.attrs.get("psi_clean", d["psi_clean"].iloc[0]))
@@ -132,10 +160,25 @@ def draw(args) -> str:
 
     for c, (name, colour, px, pv, ax_, av) in enumerate(cols):
         top, bot = axes[0][c], axes[1][c]
-        top.plot(px, pv, "o-", color=colour, lw=1.7, ms=3.5)
-        top.axvline(psi_clean, color="0.75", lw=0.9, ls="--")
         top.set_title(name, fontsize=9)
-        top.tick_params(labelsize=7)
+        if px is None:
+            # No global counterpart, and saying so is better than inventing one.
+            # In the global regime EVERY sample carries the defect, so the true
+            # rate is alpha = 1 and the matched window is the whole set -- the
+            # matched statistic reduces exactly to the mean panel. That identity
+            # is the reason a mean suffices when the defect is not rare, so it is
+            # written here rather than drawn as a duplicate curve.
+            top.axis("off")
+            top.text(0.5, 0.5,
+                     r"$\alpha=1$ here: every sample carries the defect,"
+                     "\n"
+                     r"so $\tau=\alpha=1$ and this IS the mean panel",
+                     ha="center", va="center", fontsize=7.5, color="0.35",
+                     wrap=True, transform=top.transAxes)
+        else:
+            top.plot(px, pv, "o-", color=colour, lw=1.7, ms=3.5)
+            top.axvline(psi_clean, color="0.75", lw=0.9, ls="--")
+            top.tick_params(labelsize=7)
 
         bot.plot(ax_, av, "o-", color=colour, lw=1.7, ms=3.5)
         bot.set_xscale("symlog", linthresh=lin)
@@ -153,11 +196,13 @@ def draw(args) -> str:
             top.set_ylabel(rf"GLOBAL" "\n" rf"x = $\psi$, all samples", fontsize=8.5)
             bot.set_ylabel(rf"RARE" "\n" rf"x = $\alpha$ at $\psi$={psi_bad:g}",
                            fontsize=8.5)
-        for ax in (top, bot):
-            ax.margins(x=0.08)
+        bot.margins(x=0.08)
+        if px is not None:
+            top.margins(x=0.08)
 
     for c in range(n):
-        axes[0][c].set_xlabel(r"$\psi$", fontsize=8)
+        if cols[c][2] is not None:
+            axes[0][c].set_xlabel(r"$\psi$", fontsize=8)
         axes[1][c].set_xlabel(r"$\alpha$", fontsize=8)
 
     fig.suptitle(
@@ -179,11 +224,13 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--sweep-in", default=os.path.join(REPO, "output", "truncation"))
     p.add_argument("--mix-in", default=os.path.join(REPO, "output", "truncation_mixture"))
-    p.add_argument("--taus", type=float, nargs="+", default=[0.10, 0.002],
-                   help="One panel per tau, recomputed from the saved per-sample "
-                        "scores so tau is not limited to the CSV's 2dp columns. "
-                        "Default shows the grid's headline 0.10 beside 0.002, the "
-                        "scale of the smallest alpha here.")
+    p.add_argument("--taus", type=float, nargs="+", default=[0.10],
+                   help="One panel per FIXED tau, recomputed from the saved per-sample "
+                        "scores so tau is not limited to the CSV's 2dp columns. The "
+                        "matched-tau column (tau = alpha) is added separately unless "
+                        "--no-match-alpha.")
+    p.add_argument("--no-match-alpha", action="store_true",
+                   help="Drop the CVaR(tau = alpha) column.")
     p.add_argument("--out", default=os.path.join(REPO, "figures"))
     p.add_argument("--dpi", type=int, default=200)
     args = p.parse_args()

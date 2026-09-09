@@ -22,7 +22,10 @@
 set -u
 cd "$(dirname "$0")/.."
 
-ALPHAS=${ALPHAS:-"0 0.002 0.005 0.01 0.02 0.05 1.0"}
+# sweep_grid.py's DEFAULT_ALPHAS exactly, plus 1.0 for CHECK A's second endpoint.
+# The same axis as the (alpha, delta) grid, because these results are read
+# against it.
+ALPHAS=${ALPHAS:-"0 0.01 0.02 0.03 0.04 0.05 0.06 0.07 0.08 0.09 0.1 1.0"}
 PSI_CLEAN=${PSI_CLEAN:-0.7}
 PSI_BAD=${PSI_BAD:-1.5}
 N=${N:-9500}

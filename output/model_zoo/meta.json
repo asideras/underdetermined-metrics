@@ -1,0 +1,35 @@
+{
+  "n": 10000,
+  "seed0": 0,
+  "ref_seed": 0,
+  "split": "train",
+  "resolution": 256,
+  "scenario": "ood-faces",
+  "real_dataset": "celeba-hq-256",
+  "backbones": [
+    "inception",
+    "clip",
+    "dinov2"
+  ],
+  "batch_size": 32,
+  "devices": [
+    "cuda:0",
+    "cuda:1"
+  ],
+  "models": {
+    "ddpm-celebahq": {
+      "key": "ddpm-celebahq",
+      "family": "pixel-diffusion",
+      "arch": "DDPM UNet (Ho et al.)",
+      "source": "google/ddpm-ema-celebahq-256",
+      "label": "DDPM (ancestral, 1000)",
+      "steps": 1000,
+      "scheduler": "DDPM",
+      "psi": null,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": true,
+      "notes": "EMA weights, the ones Ho et al. report FID from; ancestral sampling at the full 1000 steps -- DDIM-100 and DDIM-250 both measured 0.21 lower in density"
+    }
+  }
+}

@@ -123,9 +123,18 @@ from truncation_sweep import (PKL, SG3, feature_view, fanout, figure_panel,
                               quantile_rows, real_images, reference_tail, replay,
                               set_determinism, sha)
 
-#: The rare regime. 1.0 is not part of it -- it is the endpoint that must
-#: reproduce the psi sweep's psi_bad row, which is what makes CHECK A two-sided.
-DEFAULT_ALPHAS = [0.0, 0.002, 0.005, 0.01, 0.02, 0.05, 1.0]
+#: THE GRID'S OWN ALPHA AXIS, value for value: sweep_grid.py's DEFAULT_ALPHAS.
+#: Not a new axis. These two experiments are meant to be read against the
+#: (alpha, delta) grid, and an alpha axis chosen here would make every comparison
+#: an apples-to-oranges one for no gain. It also fixes a real defect in the first
+#: version of this file: alpha = 0.002 is NINETEEN samples out of 9500, which is
+#: below any rate worth naming and inside the sampling noise of every metric in
+#: the table. 0.10 is the ceiling, as it is there.
+#:
+#: 1.0 is NOT part of the axis -- it is the endpoint that must reproduce the psi
+#: sweep's psi_bad row, which is what makes CHECK A two-sided. It is excluded
+#: from every figure.
+DEFAULT_ALPHAS = [0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 1.0]
 
 
 def akey(a: float) -> str:
@@ -544,7 +553,8 @@ def main() -> None:
     # pair of axes.
     import plot_truncation_pair as PP
     pp = argparse.Namespace(sweep_in=args.sweep_in, mix_in=args.out,
-                            taus=[args.tau, 0.002], out=args.fig_out, dpi=args.dpi)
+                            taus=[args.tau], out=args.fig_out, dpi=args.dpi,
+                            no_match_alpha=False)
     print(f"[mix] figure -> {PP.draw(pp)}", flush=True)
 
     # ---- the panel: the largest alpha FID cannot see ----

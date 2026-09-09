@@ -27,14 +27,34 @@ out to ``cache_features.py``, and the inlier pool is the next ``n`` -- disjoint 
 construction, and identical here to what is embedded there because it is the
 same call with the same seed.
 
-TRAINED ON THE WHOLE REFERENCE SET. All n of it -- nothing is withheld for a
-validation curve, because nothing selects on one: the epoch count is fixed, the
-cosine schedule runs to completion, and no checkpoint is chosen. The
-generalisation number is instead reconstruction MSE on a slice of the INLIER
-POOL, which is disjoint from the reference set by construction and costs no
-training data. (If something ever does select on a held-out number, take it from
-the reference set via --val-frac, not from the inlier pool: that pool is what the
-experiment scores on.)
+HOW LONG TO TRAIN, AND WHAT SELECTS IT. Two modes, and the choice is recorded.
+
+  --val-frac 0, --early-stop-patience 0 (the original spec). Fitted on all n
+  reference images, fixed epoch count, cosine schedule to completion, no
+  checkpoint chosen -- nothing selects on a held-out number, so none is
+  withheld. This is what the first `dae` run did, and it is WRONG for this
+  architecture at these epoch counts: reconstruction MSE on the generalisation
+  slice bottoms out around epoch 40--70 and then climbs 15--25% while the train
+  MSE keeps falling, so the shipped weights are the worst-generalising point on
+  the curve rather than the best one, and every downstream number is measured on
+  a memorised encoder.
+
+  --val-frac f > 0 with --early-stop-patience p (the `dae-es` recipe). A
+  fraction f of the reference set is held back from the OPTIMISER, the encoder
+  is evaluated on it every epoch, training stops after p epochs without an
+  improvement, and the ARGMIN-val weights are the ones written. Selection is on
+  the REFERENCE slice and never on the inlier pool -- that pool is what the
+  experiment scores on, and tuning against it is a subtler leak than the one
+  training on all n avoids. The --gen-check MSE is still reported every epoch,
+  still on the inlier pool, and is still never selected on: it is the honest
+  read-out, and keeping it out of the criterion is what makes it one.
+
+  One caveat, stated rather than hidden. The cosine schedule is laid out over
+  the FULL --epochs budget, so a run that stops at epoch 80 of 200 never reaches
+  the annealed low-LR regime. The weights written are still the best the run
+  ever reached by the only criterion allowed to select, but if the stop lands
+  very early the honest follow-up is to re-run with --epochs set to the stopping
+  epoch, so the schedule completes over the budget actually used.
 
 NO AUGMENTATION. None, deliberately, and especially nothing geometric. The delta
 axis is an elastic warp; an encoder trained with random flips, crops or warps is
@@ -158,6 +178,19 @@ def main() -> None:
                         "subtler leak than the one it avoids. If the calibration also "
                         "needs a held-out slice, use --holdout for both rather than "
                         "carving two disjoint sets out of one reference set.")
+    p.add_argument("--early-stop-patience", type=int, default=0,
+                   help="Stop after this many epochs with no improvement in the "
+                        "VALIDATION mse, and write the best-val weights rather than "
+                        "the last ones. 0 = off, the fixed-budget spec. Requires "
+                        "--val-frac > 0: the criterion has to be a reference-set "
+                        "slice, because the only other held-out pool here is the "
+                        "inlier pool the experiment scores on. The epoch budget "
+                        "--epochs and its cosine schedule are unchanged -- this "
+                        "chooses a point on that run, it does not reshape it.")
+    p.add_argument("--eval-every", type=int, default=10,
+                   help="Epoch cadence for the printed curve. When a validation "
+                        "slice exists it is evaluated EVERY epoch regardless, since "
+                        "that is what early stopping reads.")
     p.add_argument("--split", default="train")
     p.add_argument("--canonical_mode", default=None, choices=["crop", "stretch"])
     p.add_argument("--workers", type=int, default=8)
@@ -168,6 +201,14 @@ def main() -> None:
     p.add_argument("--force", action="store_true",
                    help="Retrain even if a checkpoint is already there.")
     args = p.parse_args()
+
+    if args.early_stop_patience and args.val_frac <= 0:
+        raise SystemExit(
+            "--early-stop-patience needs --val-frac > 0. Early stopping SELECTS a "
+            "checkpoint, and the only pool it may select on is a slice of the "
+            "reference set; the inlier pool --gen-check reads is what the "
+            "experiment scores on, so stopping on it would tune against the "
+            "measurement. Try --val-frac 0.05 --early-stop-patience 20.")
 
     device = args.device if torch.cuda.is_available() else "cpu"
     out = ckpt_path(args.tag, args.scenario, args.ckpt_dir)
@@ -262,6 +303,13 @@ def main() -> None:
 
     rng = np.random.default_rng(args.seed + 2)
     curve = []
+    # A validation slice is evaluated every epoch, because that is the cadence
+    # early stopping reads; without one the cadence is only the printed curve's.
+    track_val = len(val_idx) > 0
+    best = {"epoch": 0, "val_mse": float("inf"), "gen_mse": float("nan"),
+            "train_mse": float("nan")}
+    best_state = None
+    stopped_early = False
     net.train()
     for ep in range(1, args.epochs + 1):
         tot = n = 0.0
@@ -273,14 +321,54 @@ def main() -> None:
             sched.step()
             tot += loss.item() * len(x)
             n += len(x)
-        if ep % 10 == 0 or ep == 1 or ep == args.epochs:
+        report = ep % max(1, args.eval_every) == 0 or ep == 1 or ep == args.epochs
+        if track_val or report:
             va, ge = evaluate(val_idx), evaluate(gen_idx, src=gen)
-            curve.append({"epoch": ep, "train_mse": tot / n, "val_mse": va,
-                          "gen_mse": ge})
+            row = {"epoch": ep, "train_mse": tot / n, "val_mse": va, "gen_mse": ge}
+            curve.append(row)
+            # The snapshot lives on the CPU: a second copy of a 6M-parameter
+            # encoder is 25 MB there and would be 25 MB of the device's budget
+            # otherwise, for no reason -- it is only read once, at the end.
+            if track_val and va < best["val_mse"]:
+                best = dict(row)
+                best_state = {k: v.detach().to("cpu", copy=True)
+                              for k, v in net.state_dict().items()}
+        if report:
+            extra = (f"  val {va:.5f}  best {best['val_mse']:.5f}@{best['epoch']}"
+                     if track_val else "")
             print(f"{tag} epoch {ep:3d}/{args.epochs}  train {tot/n:.5f}  "
-                  f"gen {ge:.5f}  gap {ge/(tot/n):.2f}x  "
+                  f"gen {ge:.5f}  gap {ge/(tot/n):.2f}x{extra}  "
                   f"lr {sched.get_last_lr()[0]:.2e} ({time.time()-t0:.0f}s)",
                   flush=True)
+        if args.early_stop_patience and ep - best["epoch"] >= args.early_stop_patience:
+            stopped_early = True
+            print(f"{tag} EARLY STOP at epoch {ep}: {args.early_stop_patience} "
+                  f"epochs without a val improvement on {best['val_mse']:.5f} "
+                  f"@ epoch {best['epoch']}", flush=True)
+            break
+
+    # What gets written is the best-val point, not the last one. With no
+    # validation slice there is nothing to select on and the last point is the
+    # only point, which is the original spec unchanged.
+    epochs_run = curve[-1]["epoch"] if curve else 0
+    if best_state is not None:
+        net.load_state_dict(best_state)
+        print(f"{tag} restored epoch {best['epoch']}: val {best['val_mse']:.5f}  "
+              f"gen {best['gen_mse']:.5f}  train {best['train_mse']:.5f}  "
+              f"(last epoch {epochs_run} was gen {curve[-1]['gen_mse']:.5f}, "
+              f"{100*(curve[-1]['gen_mse']/best['gen_mse'] - 1):+.1f}%)", flush=True)
+    selection = {
+        "criterion": "val_mse (reference-set slice)" if track_val else None,
+        "early_stop_patience": args.early_stop_patience,
+        "epochs_budget": args.epochs, "epochs_run": epochs_run,
+        "stopped_early": stopped_early,
+        "selected_epoch": best["epoch"] if best_state is not None else epochs_run,
+        "best": dict(best) if best_state is not None else None,
+        "last": curve[-1] if curve else None,
+        # Stated because it is a real limitation of selecting a point on a fixed
+        # schedule: a run stopped at 80 of 200 never annealed. See the docstring.
+        "schedule_completed": (not stopped_early),
+    }
 
     # ---- write, with the identity that makes two runs distinguishable ----
     sha = ckpt_io.save(
@@ -298,7 +386,10 @@ def main() -> None:
                   "schedule": "cosine", "augmentation": None,
                   "n_fit": n_fit, "n_train": len(tr_idx), "n_val": len(val_idx),
                   "n_gen": int(n_gen), "gen_pool": "inlier (offset n)",
-                  "final": curve[-1] if curve else None, "curve": curve,
+                  "val_frac": args.val_frac, "selection": selection,
+                  "final": (dict(best) if best_state is not None
+                            else (curve[-1] if curve else None)),
+                  "curve": curve,
                   "seed": args.seed, "git": git_rev(),
                   "torch": torch.__version__},
         data={"scenario": args.scenario, "pool": "ref", "dataset": pair.inlier,
