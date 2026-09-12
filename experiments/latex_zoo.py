@@ -240,7 +240,7 @@ def metrics_table(df: pd.DataFrame, args, st: Style) -> str:
 
     n, nref = int(df["n"].iloc[0]), int(df["n_ref"].iloc[0])
     cap = (rf"Full results: {n} samples per generator against a fixed {nref}-image "
-           rf"CelebA-HQ $256^2$ reference set. FD and precision/recall/density/"
+           rf"{args.ref_name} reference set. FD and precision/recall/density/"
            rf"coverage are the established answers; the last columns are "
            rf"CVaR$_\tau$ of the same per-sample anomaly score whose mean is the "
            rf"$A_{{knn}}$ mean column, so they differ from it only in aggregation. "
@@ -270,6 +270,8 @@ def main() -> None:
                    help="Use booktabs rules instead of the ICLR house style.")
     p.add_argument("--out", default=os.path.join(REPO, "output", "model_zoo"))
     p.add_argument("--out-dir", default=None)
+    p.add_argument("--ref-name", default=r"CelebA-HQ $256^2$",
+                   help="The reference set as the caption names it.")
     args = p.parse_args()
 
     st = Style(args.booktabs)

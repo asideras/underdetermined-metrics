@@ -59,6 +59,44 @@ def _select_by_attrs(ds, attr_filter: dict):
     return ds.select(keep.tolist())
 
 
+class FolderImageDataset(RawImageDataset):
+    """Every image file in one local directory, in sorted filename order.
+
+    For data that exists only as a folder of files -- the hands128 splits, whose
+    originals were deleted after preprocessing -- so there is no hub copy to wrap.
+    Sorted order makes an index stable across runs and machines, and ``path``
+    turns a ``dataset_index`` back into the file it came from.
+    """
+
+    EXTENSIONS = (".png", ".jpg", ".jpeg")
+
+    def __init__(
+        self,
+        root: str,
+        split: str = "train",
+        *,
+        name: Optional[str] = None,
+        transform: Optional[Callable[[Image.Image], Any]] = None,
+    ) -> None:
+        super().__init__(name=name or os.path.basename(os.path.normpath(root)),
+                         split=split, transform=transform)
+        if not os.path.isdir(root):
+            raise FileNotFoundError(f"{root}: not a directory")
+        self.root = root
+        self.files = sorted(f for f in os.listdir(root) if f.lower().endswith(self.EXTENSIONS))
+        if not self.files:
+            raise FileNotFoundError(f"{root}: no image files")
+
+    def __len__(self) -> int:
+        return len(self.files)
+
+    def path(self, index: int) -> str:
+        return os.path.join(self.root, self.files[int(index)])
+
+    def _raw_image(self, index: int) -> Image.Image:
+        return Image.open(self.path(index))
+
+
 class HFImageDataset(RawImageDataset):
     """Wraps a ``datasets.Dataset`` from the HuggingFace hub."""
 

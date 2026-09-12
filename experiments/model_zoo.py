@@ -80,6 +80,9 @@ RESOLUTION = 256
 
 PKL = os.path.join(REPO, "checkpoints", "stylegan2", "stylegan2-celebahq-256x256.pkl")
 SG3 = os.path.join(REPO, "vendor", "stylegan3")
+#: Where scripts/train_hands.sh writes. The environment override lets a smoke test
+#: point the hands roster at checkpoints/hands/_smoke without editing the table.
+HANDS_CKPT = os.environ.get("HANDS_CKPT", os.path.join(REPO, "checkpoints", "hands"))
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,12 @@ class ModelSpec:
     #: here because the zoo SAVES its pixels instead of regenerating them.
     allow_tf32: bool = False
     notes: str = ""
+    #: Pixels the sampler emits -- and so the canonical size of its reference set.
+    resolution: int = RESOLUTION
+    #: A LOCAL checkpoint for models trained in this repo: a StyleGAN pickle or a
+    #: diffusers pipeline directory. None means ``source`` loads as given (a hub id,
+    #: or for StyleGAN the ``--pkl`` path).
+    checkpoint: Optional[str] = None
 
 
 ZOO: dict[str, ModelSpec] = {
@@ -209,6 +218,37 @@ ZOO: dict[str, ModelSpec] = {
         allow_tf32=True,
         notes="samples in a 64x64 latent, decodes through a lossy VQ autoencoder; "
               "vae_scaling_factor pinned to 1.0 -- see _diffusers_sampler"),
+    # --- the hands zoo: the same three families, TRAINED HERE ---------------
+    # On data/hands128/train (1K images, 128px) by scripts/train_hands.sh, each at
+    # its CelebA counterpart's architecture scaled down (see train_diffusion.py and
+    # the script's header). Sampled exactly as the CelebA rows are: StyleGAN at a
+    # fixed psi with const noise, DDPM ancestral at 1000 steps from EMA weights in
+    # fp32, LDM DDIM-200 with the decoder scale pinned.
+    **{
+        f"stylegan2-hands-psi{psi:g}": ModelSpec(
+            key=f"stylegan2-hands-psi{psi:g}", family="gan", arch="StyleGAN2-ADA (cbase 16384)",
+            source="trained here: vendor/stylegan3/train.py --cfg=stylegan2, hands128-train",
+            label=rf"StyleGAN2 $\psi$={psi:g}", psi=psi, resolution=128,
+            checkpoint=os.path.join(HANDS_CKPT, "stylegan2", "best.pkl"),
+            notes="G_ema of the best fid50k_full snapshot (FID vs the 1K training set)")
+        for psi in (0.7, 1.0)
+    },
+    "ddpm-hands": ModelSpec(
+        key="ddpm-hands", family="pixel-diffusion", arch="DDPM UNet (Ho et al.), base width 64",
+        source="trained here: experiments/train_diffusion.py --space pixel, hands128-train",
+        label="DDPM (ancestral, 1000)", steps=1000, scheduler="DDPM", dtype="float32",
+        allow_tf32=True, resolution=128,
+        checkpoint=os.path.join(HANDS_CKPT, "ddpm", "pipeline"),
+        notes="EMA weights; ancestral 1000 steps, as ddpm-celebahq"),
+    "ldm-hands": ModelSpec(
+        key="ldm-hands", family="latent-diffusion",
+        arch="LDM UNet (base width 128) + CelebA-HQ LDM's VQ-f4, frozen",
+        source="trained here: experiments/train_diffusion.py --space latent, hands128-train",
+        label="LDM (200 steps)", steps=200, scheduler="DDIM", dtype="float32",
+        vae_scaling_factor=1.0, allow_tf32=True, resolution=128,
+        checkpoint=os.path.join(HANDS_CKPT, "ldm", "pipeline"),
+        notes="EMA weights; 32x32x3 latent through the lossy VQ decoder; "
+              "vae_scaling_factor pinned to 1.0"),
 }
 
 #: The default roster, in the order the table reports it: the GAN's psi curve
@@ -222,6 +262,30 @@ DEFAULT_MODELS = [f"stylegan2-psi{p:g}" for p in
 #: canonicalisation mode the rest of the paper's face results use.
 SCENARIO = "ood-faces"
 REAL_DATASET = "celeba-hq-256"
+
+HANDS_MODELS = ["stylegan2-hands-psi0.7", "stylegan2-hands-psi1", "ddpm-hands", "ldm-hands"]
+
+
+@dataclass(frozen=True)
+class Roster:
+    """One zoo: which models, scored against which real set, at what size, written where."""
+
+    models: tuple
+    real_dataset: str
+    scenario: str          # keys CANONICAL_SIZES / CANONICAL_MODES
+    resolution: int
+    out: str
+
+
+#: celebahq is the released-checkpoint zoo, unchanged; hands is the trained-here one.
+#: A roster's reference set is scored at the size its generators emit, so no side of
+#: the comparison sees a resample the other does not.
+ROSTERS: dict[str, Roster] = {
+    "celebahq": Roster(tuple(DEFAULT_MODELS), REAL_DATASET, SCENARIO, RESOLUTION,
+                       os.path.join(REPO, "output", "model_zoo")),
+    "hands": Roster(tuple(HANDS_MODELS), "hands128-reference", "hands", 128,
+                    os.path.join(REPO, "output", "model_zoo_hands")),
+}
 
 
 def list_models() -> list[str]:
@@ -283,11 +347,11 @@ def _stylegan_sampler(spec: ModelSpec, device: str, pkl: str, sg3: str) -> Calla
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import truncation_sweep as TS
 
-    G = TS.load_generator(pkl, sg3, device)
-    if G.img_resolution != RESOLUTION:
+    G = TS.load_generator(spec.checkpoint or pkl, sg3, device)
+    if G.img_resolution != spec.resolution:
         raise SystemExit(
             f"{spec.key}: generator is {G.img_resolution}px, the zoo canonicalises "
-            f"to {RESOLUTION}px. Samples must enter the pipeline where the real "
+            f"to {spec.resolution}px. Samples must enter the pipeline where the real "
             f"images do, not through an extra resample.")
 
     def sample(seeds: np.ndarray) -> torch.Tensor:
@@ -322,7 +386,7 @@ def _diffusers_sampler(spec: ModelSpec, device: str) -> Callable:
         if spec.family == "pixel-diffusion" else DiffusionPipeline
     if cls is None:
         raise SystemExit(f"{spec.key}: no pipeline for scheduler {spec.scheduler!r}")
-    pipe = cls.from_pretrained(spec.source, torch_dtype=dtype).to(device)
+    pipe = cls.from_pretrained(spec.checkpoint or spec.source, torch_dtype=dtype).to(device)
     pipe.set_progress_bar_config(disable=True)
 
     # THE LATENT SCALE, AND WHY IT IS PINNED RATHER THAN INHERITED.
@@ -355,9 +419,9 @@ def _diffusers_sampler(spec: ModelSpec, device: str) -> Callable:
         # diffusers' own float -> uint8, matching its numpy_to_pil exactly, so
         # the saved PNG is the image the pipeline says it produced.
         u8 = (np.asarray(img) * 255).round().clip(0, 255).astype(np.uint8)
-        if u8.shape[1:3] != (RESOLUTION, RESOLUTION):
+        if u8.shape[1:3] != (spec.resolution, spec.resolution):
             raise SystemExit(f"{spec.key}: emitted {u8.shape[1:3]}, expected "
-                             f"{RESOLUTION}x{RESOLUTION}")
+                             f"{spec.resolution}x{spec.resolution}")
         return torch.from_numpy(u8).permute(0, 3, 1, 2).contiguous()
 
     def close():
@@ -382,6 +446,6 @@ def build_sampler(key: str, device: str, pkl: str = PKL, sg3: str = SG3) -> Call
     return _diffusers_sampler(spec, device)
 
 
-__all__ = ["ZOO", "DEFAULT_MODELS", "ModelSpec", "RESOLUTION", "SCENARIO",
-           "REAL_DATASET", "PKL", "SG3", "build_sampler", "get_spec",
-           "list_models", "set_determinism"]
+__all__ = ["ZOO", "DEFAULT_MODELS", "HANDS_MODELS", "ROSTERS", "Roster", "ModelSpec",
+           "RESOLUTION", "SCENARIO", "REAL_DATASET", "PKL", "SG3", "HANDS_CKPT",
+           "build_sampler", "get_spec", "list_models", "set_determinism"]

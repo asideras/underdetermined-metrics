@@ -1,0 +1,86 @@
+{
+  "n": 10000,
+  "seed0": 0,
+  "ref_seed": 0,
+  "split": "train",
+  "roster": "hands",
+  "resolution": 128,
+  "scenario": "hands",
+  "real_dataset": "hands128-reference",
+  "backbones": [
+    "inception",
+    "clip",
+    "dinov2"
+  ],
+  "batch_size": 32,
+  "devices": [
+    "cuda:0",
+    "cuda:1"
+  ],
+  "models": {
+    "stylegan2-hands-psi0.7": {
+      "key": "stylegan2-hands-psi0.7",
+      "family": "gan",
+      "arch": "StyleGAN2-ADA (cbase 16384)",
+      "source": "trained here: vendor/stylegan3/train.py --cfg=stylegan2, hands128-train",
+      "label": "StyleGAN2 $\\psi$=0.7",
+      "steps": null,
+      "scheduler": null,
+      "psi": 0.7,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": false,
+      "notes": "G_ema of the best fid50k_full snapshot (FID vs the 1K training set)",
+      "resolution": 128,
+      "checkpoint": "/home/andreasideras/research_ideas/tail_gen_eval/checkpoints/hands/stylegan2/best.pkl"
+    },
+    "stylegan2-hands-psi1": {
+      "key": "stylegan2-hands-psi1",
+      "family": "gan",
+      "arch": "StyleGAN2-ADA (cbase 16384)",
+      "source": "trained here: vendor/stylegan3/train.py --cfg=stylegan2, hands128-train",
+      "label": "StyleGAN2 $\\psi$=1",
+      "steps": null,
+      "scheduler": null,
+      "psi": 1.0,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": false,
+      "notes": "G_ema of the best fid50k_full snapshot (FID vs the 1K training set)",
+      "resolution": 128,
+      "checkpoint": "/home/andreasideras/research_ideas/tail_gen_eval/checkpoints/hands/stylegan2/best.pkl"
+    },
+    "ddpm-hands": {
+      "key": "ddpm-hands",
+      "family": "pixel-diffusion",
+      "arch": "DDPM UNet (Ho et al.), base width 64",
+      "source": "trained here: experiments/train_diffusion.py --space pixel, hands128-train",
+      "label": "DDPM (ancestral, 1000)",
+      "steps": 1000,
+      "scheduler": "DDPM",
+      "psi": null,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": true,
+      "notes": "EMA weights; ancestral 1000 steps, as ddpm-celebahq",
+      "resolution": 128,
+      "checkpoint": "/home/andreasideras/research_ideas/tail_gen_eval/checkpoints/hands/ddpm/pipeline"
+    },
+    "ldm-hands": {
+      "key": "ldm-hands",
+      "family": "latent-diffusion",
+      "arch": "LDM UNet (base width 128) + CelebA-HQ LDM's VQ-f4, frozen",
+      "source": "trained here: experiments/train_diffusion.py --space latent, hands128-train",
+      "label": "LDM (200 steps)",
+      "steps": 200,
+      "scheduler": "DDIM",
+      "psi": null,
+      "dtype": "float32",
+      "vae_scaling_factor": 1.0,
+      "allow_tf32": true,
+      "notes": "EMA weights; 32x32x3 latent through the lossy VQ decoder; vae_scaling_factor pinned to 1.0",
+      "resolution": 128,
+      "checkpoint": "/home/andreasideras/research_ideas/tail_gen_eval/checkpoints/hands/ldm/pipeline"
+    }
+  }
+}

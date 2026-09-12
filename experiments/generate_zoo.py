@@ -70,8 +70,7 @@ from tailgen.features.extractors import get_extractor
 from tailgen.features.preprocess import CANONICAL_SIZES, canonical_mode_for
 from tailgen.materialize import materialize
 
-from model_zoo import (DEFAULT_MODELS, PKL, REAL_DATASET, RESOLUTION, SCENARIO,
-                       SG3, ZOO, build_sampler, get_spec, list_models,
+from model_zoo import (PKL, ROSTERS, SG3, build_sampler, get_spec, list_models,
                        set_determinism)
 
 #: The three pretrained spaces the paper reports. Not STANDARD_BACKBONES from the
@@ -132,23 +131,30 @@ def build_reference(args) -> None:
         return
 
     device = args.devices[0]
-    size, cmode = CANONICAL_SIZES[SCENARIO], canonical_mode_for(SCENARIO, None)
+    roster = ROSTERS[args.roster]
+    size = CANONICAL_SIZES[roster.scenario]
+    cmode = canonical_mode_for(roster.scenario, None)
     t0 = time.time()
-    ds = get_dataset(REAL_DATASET, split=args.split)
-    print(f"[zoo] reference: materialising {args.n} of {len(ds)} {REAL_DATASET} "
+    ds = get_dataset(roster.real_dataset, split=args.split)
+    print(f"[zoo] reference: materialising {args.n} of {len(ds)} {roster.real_dataset} "
           f"images at {size}px/{cmode}", flush=True)
     pool = materialize(ds, canonical_size=size, canonical_mode=cmode, n=args.n,
                        offset=0, seed=args.ref_seed, num_workers=args.workers,
                        verbose=False)
-    if pool.shape[-1] != RESOLUTION:
+    if pool.shape[-1] != roster.resolution:
         raise SystemExit(f"[zoo] reference pool is {tuple(pool.shape)}, expected "
-                         f"{RESOLUTION}px -- generated and real must not differ in "
+                         f"{roster.resolution}px -- generated and real must not differ in "
                          f"how much resampling they saw")
     print(f"[zoo] reference: pool {tuple(pool.shape)} in {time.time()-t0:.0f}s", flush=True)
 
     idx = np.random.default_rng(args.ref_seed).permutation(len(ds))[:args.n]
-    pd.DataFrame({"row": np.arange(args.n), "dataset_index": idx}).to_csv(
-        index_path(args.out, "real"), index=False)
+    index = {"row": np.arange(args.n), "dataset_index": idx}
+    # A folder dataset can name the file behind each row, so a real image is pulled
+    # back from its feature row the same way a generated one is. Hub datasets have
+    # no stable path, and their index stays as it was.
+    if hasattr(ds, "path"):
+        index["image"] = [os.path.relpath(ds.path(i), REPO) for i in idx]
+    pd.DataFrame(index).to_csv(index_path(args.out, "real"), index=False)
 
     for be in todo:
         t1 = time.time()
@@ -368,9 +374,14 @@ def run_model(model: str, seeds: np.ndarray, args) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--models", nargs="+", default=DEFAULT_MODELS, choices=list_models(),
-                   help="Zoo entries to generate. The three StyleGAN psi values are "
-                        "one checkpoint and are the calibration bar, not three models.")
+    p.add_argument("--roster", default="celebahq", choices=sorted(ROSTERS),
+                   help="Which zoo: its models, real reference set, canonical size and "
+                        "output directory. celebahq = the released checkpoints; hands = "
+                        "the models trained here on data/hands128/train.")
+    p.add_argument("--models", nargs="+", default=None, choices=list_models(),
+                   help="Zoo entries to generate (default: the roster's). StyleGAN psi "
+                        "values are one checkpoint and are the calibration bar, not "
+                        "separate models.")
     p.add_argument("--backbones", nargs="+", default=BACKBONES,
                    help="Embedded in ONE pass over the images, so the three spaces "
                         "are guaranteed to be describing the same samples.")
@@ -408,10 +419,17 @@ def main() -> None:
                         "and a per-model split would idle a GPU for hours.")
     p.add_argument("--pkl", default=PKL)
     p.add_argument("--sg3", default=SG3, help="A clone of NVlabs/stylegan3.")
-    p.add_argument("--out", default=os.path.join(REPO, "output", "model_zoo"))
+    p.add_argument("--out", default=None, help="Default: the roster's output directory.")
     p.add_argument("--force", action="store_true",
                    help="Regenerate models that are already complete.")
     args = p.parse_args()
+    roster = ROSTERS[args.roster]
+    args.models = args.models or list(roster.models)
+    args.out = args.out or roster.out
+    wrong = [m for m in args.models if get_spec(m).resolution != roster.resolution]
+    if wrong:
+        raise SystemExit(f"[zoo] {wrong} emit a different resolution from the "
+                         f"{args.roster} roster's {roster.resolution}px reference set")
 
     os.makedirs(os.path.join(args.out, "features"), exist_ok=True)
     seeds = np.arange(args.seed0, args.seed0 + args.n, dtype=np.int64)
@@ -428,8 +446,9 @@ def main() -> None:
 
     meta = {
         "n": args.n, "seed0": args.seed0, "ref_seed": args.ref_seed,
-        "split": args.split, "resolution": RESOLUTION, "scenario": SCENARIO,
-        "real_dataset": REAL_DATASET, "backbones": args.backbones,
+        "split": args.split, "roster": args.roster, "resolution": roster.resolution,
+        "scenario": roster.scenario, "real_dataset": roster.real_dataset,
+        "backbones": args.backbones,
         "batch_size": args.batch_size, "devices": args.devices,
         "models": {m: get_spec(m).__dict__ for m in args.models},
     }

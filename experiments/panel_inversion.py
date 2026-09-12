@@ -72,7 +72,9 @@ def short_label(m: str) -> str:
     stays, because it is the model's identity here -- three StyleGAN entries
     differ by nothing else.
     """
-    return get_spec(m).label.split("(")[0].strip()
+    # The psi goes on its own line: rotated beside a row, "StyleGAN2 psi=0.7" is
+    # longer than the row is tall and runs into the next StyleGAN row's label.
+    return get_spec(m).label.split("(")[0].strip().replace(r" $\psi$", "\n" + r"$\psi$")
 
 #: Printed next to each block so the picture and the table are attached.
 PRETTY = {"precision": "precision", "density": "density", "knn_mean": r"$A_{knn}$ mean"}

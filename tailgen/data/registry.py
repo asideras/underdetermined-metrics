@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, Optional
 
 from .base import BenchmarkPair, DatasetSpec, RawImageDataset
 from .shapes import ShapesDataset
-from .sources import HFImageDataset
+from .sources import FolderImageDataset, HFImageDataset
+
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_HANDS = os.path.join(_REPO, "data", "hands128")
 
 # --------------------------------------------------------------------------
 # Split aliasing: hub repos are inconsistent about how they name their splits.
@@ -113,6 +117,15 @@ _MALE_NO_GLASSES = {**_MALE_BASE, "Eyeglasses": -1}
 _MALE_GLASSES = {**_MALE_BASE, "Eyeglasses": 1}
 
 
+def _folder(root: str, **fixed: Any):
+    """A local folder. Each hands128 split is its own folder and its own registry
+    key, so ``split`` is recorded on the dataset but selects nothing."""
+    def build(split: str = "train", **kwargs: Any) -> RawImageDataset:
+        return FolderImageDataset(root, split=split, **{**fixed, **kwargs})
+
+    return build
+
+
 def _shapes(counts, seed: int, **fixed: Any):
     def build(split: str = "train", **kwargs: Any) -> RawImageDataset:
         return ShapesDataset(counts, split=split, seed=seed, **{**fixed, **kwargs})
@@ -205,6 +218,24 @@ DATASETS: Dict[str, DatasetSpec] = {
         source="tailgen.data.shapes (rendered)",
         native_size=(256, 256),
         notes="Anomaly injection for benchmark count-shapes; 60000 scenes of 3 or 5 objects.",
+    ),
+    # --- hands: 11k Hands preprocessed ONCE to 128px, see data/hands128/README.md ---
+    # Local folders, not hub repos: the original photos and the build code were
+    # deleted, so these PNGs ARE the dataset. The hands zoo's generators are trained
+    # on train and scored against reference, which is disjoint from it.
+    "hands128-train": DatasetSpec(
+        key="hands128-train",
+        builder=_folder(os.path.join(_HANDS, "train"), name="hands128-train"),
+        source="data/hands128/train",
+        native_size=(128, 128),
+        notes="Training set of the hands zoo; 1000 uniform 11k-Hands images.",
+    ),
+    "hands128-reference": DatasetSpec(
+        key="hands128-reference",
+        builder=_folder(os.path.join(_HANDS, "reference"), name="hands128-reference"),
+        source="data/hands128/reference",
+        native_size=(128, 128),
+        notes="Reference set of the hands zoo; 10000 images disjoint from hands128-train.",
     ),
 }
 

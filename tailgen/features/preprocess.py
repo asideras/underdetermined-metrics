@@ -189,6 +189,8 @@ def build_transform(
 CANONICAL_SIZES: dict[str, int] = {
     "ood-faces": 256, "ood-scenes": 256, "attribute-bald": 218,
     "attribute-glasses": 218, "count-shapes": 256,
+    # Stored at its canonical size already, so "crop" at native size is the identity.
+    "hands": 128,
 }
 
 
