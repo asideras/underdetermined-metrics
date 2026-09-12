@@ -191,6 +191,9 @@ CANONICAL_SIZES: dict[str, int] = {
     "attribute-glasses": 218, "count-shapes": 256,
     # Stored at its canonical size already, so "crop" at native size is the identity.
     "hands": 128,
+    # The ADM reproduction trains and samples at 64; its reference set is the same
+    # folder downsampled once, so both sides of the comparison see one resample.
+    "hands64": 64,
 }
 
 

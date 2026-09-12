@@ -249,6 +249,21 @@ ZOO: dict[str, ModelSpec] = {
         checkpoint=os.path.join(HANDS_CKPT, "ldm", "pipeline"),
         notes="EMA weights; 32x32x3 latent through the lossy VQ decoder; "
               "vae_scaling_factor pinned to 1.0"),
+    # --- the ADM reproduction ---------------------------------------------
+    # Aithal et al. (NeurIPS 2024) 4.5 / A.4, trained by experiments/train_adm.py on
+    # 5000 images. NOT a fourth zoo family: a reproduction target, at 64px and base
+    # width 128 so it trains overnight. Its sampler is the spec's own -- 500 steps
+    # respaced out of the 1000-step cosine chain, with the betas rebuilt for the
+    # respaced chain and the learned variance -- which no diffusers pipeline does.
+    "adm-hands64": ModelSpec(
+        key="adm-hands64", family="adm",
+        arch="ADM UNet (base 128 x1,2,3,4; 3 res blocks; attn 32/16/8)",
+        source="trained here: experiments/train_adm.py, data/hands128/train5k",
+        label="ADM (respaced, 500)", steps=500, scheduler="DDPM-respaced",
+        dtype="float32", allow_tf32=True, resolution=64,
+        checkpoint=os.path.join(HANDS_CKPT, "adm64"),
+        notes="EMA weights; trained on 5000 images of which 4000 are ALSO in the 10k "
+              "reference, so its precision/density/CVaR are optimistic by construction"),
 }
 
 #: The default roster, in the order the table reports it: the GAN's psi curve
@@ -285,6 +300,8 @@ ROSTERS: dict[str, Roster] = {
                        os.path.join(REPO, "output", "model_zoo")),
     "hands": Roster(tuple(HANDS_MODELS), "hands128-reference", "hands", 128,
                     os.path.join(REPO, "output", "model_zoo_hands")),
+    "hands64": Roster(("adm-hands64",), "hands128-reference", "hands64", 64,
+                      os.path.join(REPO, "output", "model_zoo_hands64")),
 }
 
 
@@ -433,6 +450,24 @@ def _diffusers_sampler(spec: ModelSpec, device: str) -> Callable:
     return sample
 
 
+def _adm_sampler(spec: ModelSpec, device: str) -> Callable:
+    """The ADM reproduction's own sampler; see experiments/adm_sampling.py.
+
+    It is a class rather than a diffusers pipeline because respacing has to rebuild
+    the betas and feed the model its ORIGINAL timesteps, and because the variance
+    comes from the model's second three channels.
+    """
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from adm_sampling import ADMSampler
+
+    sampler = ADMSampler(spec.checkpoint, device, steps=spec.steps,
+                         dtype=getattr(torch, spec.dtype))
+    if sampler.res != spec.resolution:
+        raise SystemExit(f"{spec.key}: checkpoint emits {sampler.res}px, the roster "
+                         f"canonicalises to {spec.resolution}px")
+    return sampler
+
+
 def build_sampler(key: str, device: str, pkl: str = PKL, sg3: str = SG3) -> Callable:
     """``seeds -> (B, 3, 256, 256) uint8`` for one zoo entry, on one device.
 
@@ -443,6 +478,8 @@ def build_sampler(key: str, device: str, pkl: str = PKL, sg3: str = SG3) -> Call
     spec = get_spec(key)
     if spec.family == "gan":
         return _stylegan_sampler(spec, device, pkl, sg3)
+    if spec.family == "adm":
+        return _adm_sampler(spec, device)
     return _diffusers_sampler(spec, device)
 
 
