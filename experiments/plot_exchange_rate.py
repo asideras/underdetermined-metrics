@@ -13,8 +13,15 @@ normalisation, unlike verticality.
 
 Estimated per grid cell by finite differences on the raw metric surface and
 summarised by the median over cells (the ratio is heavy-tailed wherever
-dM/ddelta passes through zero, so the mean is not usable). Plotted on a log axis
-because the quantity spans decades.
+dM/ddelta passes through zero, so the mean is not usable). The figure plots the
+SIGNED median, with both axes rescaled to the sweep ([0, 1] over the alpha and
+delta ranges) so a rate of -1 trades the whole contamination range for the whole
+degradation range. The rescaling multiplies every rate by the same constant, so
+signs and relative heights are unchanged. Plotted on a symlog axis whose linear
+piece (|rate| < 1e-3) lies below every nonzero bar, i.e. log everywhere it matters: negative means the contours fall (both failures
+move the score the same way, so they genuinely trade), positive means they rise
+(one failure improves the score). A metric whose sign is mixed across the grid
+has a median near zero, which is the honest summary of "no consistent trade".
 
     python experiments/plot_exchange_rate.py
 """
@@ -26,6 +33,7 @@ import os
 import sys
 
 import matplotlib
+import matplotlib.ticker
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -41,11 +49,16 @@ SHORT_BB = {"inception": "InceptionV3", "clip": "CLIP ViT-B/32", "dinov2": "DINO
 SHORT_SC = P.PRETTY_SC
 SHORT_M = {"fd": "FD", "precision": "Precision", "density": "Density",
            "recall": "Recall", "coverage": "Coverage"}
+LINTHRESH = 1e-3     # below the smallest nonzero |rate|, so every bar is on the log part
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
 
 
 def exchange_rates(inp: str, scenarios, backbones, stats) -> pd.DataFrame:
-    """Median |d delta / d alpha| along the level sets, in %-width per point of alpha."""
+    """Median d delta / d alpha along the level sets, in %-width per point of alpha.
+
+    ``rate`` is the median magnitude (used by plot_aggregation_2x2), ``signed_rate``
+    the median of the signed slope, ``signed_norm`` that slope with alpha and delta
+    each rescaled to [0, 1] over the sweep (plotted here)."""
     rows = []
     for sc in scenarios:
         df = pd.read_csv(os.path.join(inp, f"grid_{sc}.csv"))
@@ -68,10 +81,15 @@ def exchange_rates(inp: str, scenarios, backbones, stats) -> pd.DataFrame:
                 # (buy contamination, sell degradation). The magnitude is the rate.
                 rows.append({"scenario": sc, "backbone": bb, "stat": s,
                              "rate_per_alpha": float(np.median(np.abs(v))),
-                             "frac_trading": float(np.mean(v < 0))})
+                             "signed_per_alpha": float(np.median(v)),
+                             "frac_trading": float(np.mean(v < 0)),
+                             # delta/alpha ranges of the sweep: rescales both to [0, 1]
+                             "sweep_scale": float(np.ptp(alphas) / np.ptp(deltas))})
     t = pd.DataFrame(rows)
     # One point of alpha = 0.01, so the plotted rate is per percentage point.
     t["rate"] = t.rate_per_alpha * 0.01
+    t["signed_rate"] = t.signed_per_alpha * 0.01
+    t["signed_norm"] = t.signed_per_alpha * t.sweep_scale
     return t
 
 
@@ -111,17 +129,23 @@ def main() -> None:
         for j, s in enumerate(stats):
             cand = s in args.methods
             v = [t.loc[(t.scenario == sc) & (t.backbone == bb) & (t.stat == s),
-                       "rate"].pipe(lambda z: z.iloc[0] if len(z) else np.nan)
+                       "signed_norm"].pipe(lambda z: z.iloc[0] if len(z) else np.nan)
                  for sc in scenarios]
             colour = M.HILITE if cand else PALETTE[n_base % len(PALETTE)]
             n_base += 0 if cand else 1
             ax.bar(x + (j - (len(stats) - 1) / 2) * w, v, w * 0.9, color=colour,
                    edgecolor="black", linewidth=0.6 if cand else 0.4,
                    zorder=3 if cand else 2, label=SHORT_M.get(s, s))
-        ax.set_yscale("log")
-        # The sweep's own aspect ratio: 5 points of delta span the same amount of
-        # the benchmark as 10 points of alpha, so 0.5 is the even trade.
-        ax.axhline(0.5, color="black", lw=0.9, ls="--", zorder=4)
+        # A log axis cannot cross zero; the symlog's linear piece is kept to a sliver
+        # below every nonzero bar so the scale is logarithmic on both sides.
+        ax.set_yscale("symlog", linthresh=LINTHRESH, linscale=0.1)
+        ticks = [-1, -0.1, -0.01, 0, 0.01, 0.1, 1]
+        ax.set_yticks(ticks)
+        ax.set_yticklabels([r"$0$" if t_ == 0 else
+                            rf"${'-' if t_ < 0 else ''}10^{{{int(np.log10(abs(t_)))}}}$"
+                            for t_ in ticks])
+        ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+        ax.axhline(0, color="black", lw=0.8, zorder=4)
         ax.set_xlim(-0.5, len(scenarios) - 0.5)
         ax.set_xticks(x)
         ax.set_xticklabels([SHORT_SC.get(s_, s_) for s_ in scenarios],
@@ -132,8 +156,11 @@ def main() -> None:
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
         if i == 0:
-            ax.set_ylabel(r"$|d\delta/d\alpha|_{M}$", fontsize=10)
-            ax.text(-0.45, 0.55, "even trade over the sweep", fontsize=6.8, va="bottom")
+            ax.set_ylabel(r"$d\delta/d\alpha\,|_{M}$", fontsize=10)
+            ax.text(0.02, 0.98, "contours rise", fontsize=6.8, va="top",
+                    transform=ax.transAxes)
+            ax.text(0.02, 0.02, "contours fall", fontsize=6.8, va="bottom",
+                    transform=ax.transAxes)
     h, lab = axes[0][0].get_legend_handles_labels()
     fig.legend(h, lab, fontsize=7.5, ncol=len(stats), frameon=False,
                loc="upper center", bbox_to_anchor=(0.5, 1.0),
@@ -143,7 +170,8 @@ def main() -> None:
     fig.savefig(args.out, dpi=args.dpi, bbox_inches="tight", pad_inches=0.01)
     plt.close(fig)
     print(f"-> {args.out}")
-    print(t.groupby(["backbone", "stat"]).rate.median().round(3).to_string())
+    print(t.pivot_table(index=["scenario", "backbone"], columns="stat",
+                        values="signed_norm").round(3).to_string())
     print(f"\nfraction of cells where the two failures genuinely trade: "
           f"{t.frac_trading.min():.2f}-{t.frac_trading.max():.2f}")
 

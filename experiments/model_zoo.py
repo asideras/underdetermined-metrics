@@ -264,6 +264,42 @@ ZOO: dict[str, ModelSpec] = {
         checkpoint=os.path.join(HANDS_CKPT, "adm64"),
         notes="EMA weights; trained on 5000 images of which 4000 are ALSO in the 10k "
               "reference, so its precision/density/CVaR are optimistic by construction"),
+    # The spec's own width and resolution, for when the 64px run says the recipe is
+    # worth the two days. Deliberately NOT in a roster's default list: it is generated
+    # against the 128px hands reference with
+    #     generate_zoo.py --roster hands --models adm-hands128
+    # so adding it cannot change what a rerun of the four-model roster produces.
+    "adm-hands128": ModelSpec(
+        key="adm-hands128", family="adm",
+        arch="ADM UNet (base 256 x1,1,2,3,4; 3 res blocks; attn 32/16/8)",
+        source="trained here: experiments/train_adm.py, data/hands128/train5k",
+        label="ADM (respaced, 500)", steps=500, scheduler="DDPM-respaced",
+        dtype="float32", allow_tf32=True, resolution=128,
+        checkpoint=os.path.join(HANDS_CKPT, "adm128"),
+        notes="543M params, the guided-diffusion FFHQ-128 width; same 5000 training "
+              "images as adm-hands64, 4000 of them also in the 10k reference"),
+    # --- the 5000-image retrains, so the 128px table is like for like -------
+    # ldm-hands and stylegan2-hands-* above were trained on 1000 images and are kept
+    # as they are; these are their counterparts on data/hands128/train5k, the set the
+    # ADM entries use.
+    "ldm-hands5k": ModelSpec(
+        key="ldm-hands5k", family="latent-diffusion",
+        arch="LDM UNet (base width 128) + CelebA-HQ LDM's VQ-f4, frozen",
+        source="trained here: experiments/train_diffusion.py --space latent, hands128/train5k",
+        label="LDM (200 steps)", steps=200, scheduler="DDIM", dtype="float32",
+        vae_scaling_factor=1.0, allow_tf32=True, resolution=128,
+        checkpoint=os.path.join(HANDS_CKPT, "ldm_5k", "pipeline"),
+        notes="EMA weights; 5000 training images, 4000 of them also in the 10k reference"),
+    **{
+        f"stylegan2-hands5k-psi{psi:g}": ModelSpec(
+            key=f"stylegan2-hands5k-psi{psi:g}", family="gan",
+            arch="StyleGAN2-ADA (cbase 16384)",
+            source="trained here: vendor/stylegan3/train.py --cfg=stylegan2, hands128/train5k",
+            label=rf"StyleGAN2 $\psi$={psi:g}", psi=psi, resolution=128,
+            checkpoint=os.path.join(HANDS_CKPT, "stylegan2_5k", "best.pkl"),
+            notes="G_ema of the best fid50k_full snapshot; 5000 training images")
+        for psi in (0.7, 1.0)
+    },
 }
 
 #: The default roster, in the order the table reports it: the GAN's psi curve
@@ -279,6 +315,8 @@ SCENARIO = "ood-faces"
 REAL_DATASET = "celeba-hq-256"
 
 HANDS_MODELS = ["stylegan2-hands-psi0.7", "stylegan2-hands-psi1", "ddpm-hands", "ldm-hands"]
+HANDS5K_MODELS = ["stylegan2-hands5k-psi0.7", "stylegan2-hands5k-psi1",
+                  "ldm-hands5k", "adm-hands128"]
 
 
 @dataclass(frozen=True)
@@ -302,6 +340,9 @@ ROSTERS: dict[str, Roster] = {
                     os.path.join(REPO, "output", "model_zoo_hands")),
     "hands64": Roster(("adm-hands64",), "hands128-reference", "hands64", 64,
                       os.path.join(REPO, "output", "model_zoo_hands64")),
+    # Every model trained on the SAME 5000 images, so the rows are comparable.
+    "hands5k": Roster(tuple(HANDS5K_MODELS), "hands128-reference", "hands", 128,
+                      os.path.join(REPO, "output", "model_zoo_hands5k")),
 }
 
 

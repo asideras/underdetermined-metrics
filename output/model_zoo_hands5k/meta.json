@@ -1,0 +1,38 @@
+{
+  "n": 10000,
+  "seed0": 0,
+  "ref_seed": 0,
+  "split": "train",
+  "roster": "hands5k",
+  "resolution": 128,
+  "scenario": "hands",
+  "real_dataset": "hands128-reference",
+  "backbones": [
+    "inception",
+    "clip",
+    "dinov2"
+  ],
+  "batch_size": 32,
+  "devices": [
+    "cuda:0",
+    "cuda:1"
+  ],
+  "models": {
+    "adm-hands128": {
+      "key": "adm-hands128",
+      "family": "adm",
+      "arch": "ADM UNet (base 256 x1,1,2,3,4; 3 res blocks; attn 32/16/8)",
+      "source": "trained here: experiments/train_adm.py, data/hands128/train5k",
+      "label": "ADM (respaced, 500)",
+      "steps": 500,
+      "scheduler": "DDPM-respaced",
+      "psi": null,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": true,
+      "notes": "543M params, the guided-diffusion FFHQ-128 width; same 5000 training images as adm-hands64, 4000 of them also in the 10k reference",
+      "resolution": 128,
+      "checkpoint": "/home/andreasideras/research_ideas/tail_gen_eval/checkpoints/hands/adm128"
+    }
+  }
+}

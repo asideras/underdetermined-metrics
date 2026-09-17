@@ -88,7 +88,10 @@ class ADMSampler:
         x = self._noise(gens, shape)
         for i in reversed(range(len(self.t_model))):
             t = self.t_model[i].expand(len(seeds))
-            out = self.unet(x, t).sample.float()
+            # The chain is kept in float32 whatever the weights are: the variance head
+            # is exponentiated and x0 divided by sqrt(alpha-bar), neither of which
+            # survives half precision at the small-t end of the schedule.
+            out = self.unet(x.to(self.unet.dtype), t).sample.float()
             if self.learned:
                 eps, var_raw = out.chunk(2, dim=1)
                 frac = (var_raw + 1.0) / 2.0
