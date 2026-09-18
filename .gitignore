@@ -14,10 +14,14 @@ venv/
 *.pth
 *.safetensors
 
-# Contour PNGs are regenerated from the grid CSVs in seconds:
-#   python experiments/plot_underdetermination.py --in <dir>
-# The CSVs themselves ARE tracked -- they cost ~90 GPU-minutes.
+# Every stage writes its figures next to its CSVs, so output/ is full of PNGs
+# that regenerate in seconds. The CSVs themselves ARE tracked -- they cost
+# ~90 GPU-minutes. figures/ holds the paper's copies and is force-added.
 output/**/*.png
+
+# The previous flat layout, kept until every stage has been re-run and checked.
+/output/stale/
+/logs/stale/
 
 # Feature caches: hours of GPU to build, hundreds of MB, fully reproducible
 # from scripts/build_caches.sh. Logs likewise.

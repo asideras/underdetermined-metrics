@@ -1,0 +1,86 @@
+{
+  "n": 10000,
+  "seed0": 0,
+  "ref_seed": 0,
+  "split": "train",
+  "roster": "celebahq",
+  "resolution": 256,
+  "scenario": "ood-faces",
+  "real_dataset": "celeba-hq-256",
+  "backbones": [
+    "inception",
+    "clip",
+    "dinov2"
+  ],
+  "batch_size": 32,
+  "devices": [
+    "cuda:0",
+    "cuda:1"
+  ],
+  "models": {
+    "stylegan2-psi0.7": {
+      "key": "stylegan2-psi0.7",
+      "family": "gan",
+      "arch": "StyleGAN2",
+      "source": "NVlabs stylegan2-celebahq-256x256.pkl",
+      "label": "StyleGAN2 $\\psi$=0.7",
+      "steps": null,
+      "scheduler": null,
+      "psi": 0.7,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": false,
+      "notes": "truncated: cleaner, less diverse",
+      "resolution": 256,
+      "checkpoint": null
+    },
+    "stylegan2-psi1": {
+      "key": "stylegan2-psi1",
+      "family": "gan",
+      "arch": "StyleGAN2",
+      "source": "NVlabs stylegan2-celebahq-256x256.pkl",
+      "label": "StyleGAN2 $\\psi$=1",
+      "steps": null,
+      "scheduler": null,
+      "psi": 1.0,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": false,
+      "notes": "untruncated prior -- the FID-reporting convention",
+      "resolution": 256,
+      "checkpoint": null
+    },
+    "ddpm-celebahq": {
+      "key": "ddpm-celebahq",
+      "family": "pixel-diffusion",
+      "arch": "DDPM UNet (Ho et al.)",
+      "source": "google/ddpm-ema-celebahq-256",
+      "label": "DDPM (ancestral, 1000)",
+      "steps": 1000,
+      "scheduler": "DDPM",
+      "psi": null,
+      "dtype": "float32",
+      "vae_scaling_factor": null,
+      "allow_tf32": true,
+      "notes": "EMA weights, the ones Ho et al. report FID from; ancestral sampling at the full 1000 steps -- DDIM-100 and DDIM-250 both measured 0.21 lower in density",
+      "resolution": 256,
+      "checkpoint": null
+    },
+    "ldm-celebahq": {
+      "key": "ldm-celebahq",
+      "family": "latent-diffusion",
+      "arch": "LDM UNet + VQ-VAE",
+      "source": "CompVis/ldm-celebahq-256",
+      "label": "LDM (200 steps)",
+      "steps": 200,
+      "scheduler": "DDIM",
+      "psi": null,
+      "dtype": "float32",
+      "vae_scaling_factor": 1.0,
+      "allow_tf32": true,
+      "notes": "samples in a 64x64 latent, decodes through a lossy VQ autoencoder; vae_scaling_factor pinned to 1.0 -- see _diffusers_sampler",
+      "resolution": 256,
+      "checkpoint": null
+    }
+  }
+}

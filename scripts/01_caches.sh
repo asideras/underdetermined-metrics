@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Feature caches for every (scenario, backbone). Build ONCE, sweep forever:
-# cache_features.py pays the image->feature cost, after which experiments/sweep_grid.py
-# scores a whole 121-cell grid in seconds for any metric.
+# STAGE 01 -- feature caches for every (scenario, backbone). Build ONCE, sweep forever.
 #
 #   tmux new -s cache
-#   ./scripts/build_caches.sh
+#   ./scripts/01_caches.sh
+#
+# THE EXPENSIVE STAGE of the benchmark half of the paper: ~8.9 GB and GPU hours.
+# cache_features.py pays the image->feature cost once, after which
+# 02_underdetermination.sh scores a whole 121-cell grid in seconds for any
+# metric, and 03/04 read the same bit-identical features.
+#
+# Needed by: 02_underdetermination.sh, 03_ad_separability.sh, 04_aggregation.sh.
 #
 # n is uniform across scenarios so the grids are comparable; 9500 is the cap,
 # set by attribute-bald (Pr and the inlier pool are disjoint halves of 19010).
-# Caches already on disk at this n are skipped, so this is safe to re-run.
-set -u
-cd "$(dirname "$0")/.."
-source scripts/_fanout.sh
+# Caches already on disk at this n are skipped by cache_features.py itself, so
+# this is safe to re-run and resumes a killed build.
+source "$(dirname "$0")/_lib.sh"
+source "$(dirname "$0")/_fanout.sh"
 
 N=${N:-9500}
 SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
@@ -29,26 +34,26 @@ SEED=${SEED:-0}
 # seconds and every scenario's anomaly source is large enough (the smallest,
 # attribute-bald, has 3477).
 MAX_ALPHA=${MAX_ALPHA:-0.2}
-# Feature caches are large -- 8.3 GB for 5 scenarios x 3 backbones at n=9500
-# (inception's 2048-d features are more than half of it). They live in the repo
-# under ./cache, which is gitignored. Override CACHE only if you mean to.
 CACHE=${CACHE:-./cache}   # inside the repo; gitignored
-# Where a DOMAIN-TRAINED backbone's per-scenario encoders live. Ignored by the
-# pretrained backbones, which have no checkpoint of ours.
-CKPT=${CKPT:-./checkpoints}
 
-# one job per (scenario, backbone), fanned out over (GPU x slot) lanes
+banner "STAGE 01  feature caches"
+
 jobs=(); for sc in $SCENARIOS; do for bb in $BACKBONES; do jobs+=("$sc $bb"); done; done
-mkdir -p "$CACHE" logs
-echo "[$(date +%H:%M:%S)] ${#jobs[@]} jobs, n=$N -> $CACHE"
+mkdir -p "$CACHE"
+log "${#jobs[@]} jobs, n=$N -> $CACHE"
 df -h "$CACHE" | tail -1
 
 run_job () {   # $1 = device, $2 = scenario, $3 = backbone
-  python experiments/cache_features.py --scenario "$2" --backbone "$3" \
-    --n "$N" --seed "$SEED" --device "$1" --cache-dir "$CACHE" \
-    --max-alpha "$MAX_ALPHA" --ckpt-dir "$CKPT"
+    python tailgen/experiments/cache_features.py --scenario "$2" --backbone "$3" \
+        --n "$N" --seed "$SEED" --device "$1" --cache-dir "$CACHE" \
+        --max-alpha "$MAX_ALPHA"
 }
 
-fanout "$GPUS" "$SLOTS" "logs/cache_build" "${jobs[@]}"
-echo "[$(date +%H:%M:%S)] all caches done"
-du -sh "$CACHE"; ls "$CACHE"/*_n${N}_*.npz 2>/dev/null | wc -l
+fanout "$GPUS" "$SLOTS" "$LOG_DIR/lane" "${jobs[@]}"
+
+built=$(glob_count "$CACHE/*_n${N}_*.npz")
+log "$built cache files, $(du -sh "$CACHE" | cut -f1)"
+[ "$built" -ge 1 ] || fail "no caches were written -- see $LOG_DIR/lane_lane*.log"
+
+produced "$CACHE"
+summary

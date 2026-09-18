@@ -1,9 +1,4 @@
-"""The interface every feature extractor implements.
-
-Its own module rather than the top of ``extractors.py`` because the
-domain-trained extractors subclass it and ``extractors.py`` imports THEM, to
-register them; sharing one module would be a cycle.
-"""
+"""The interface every feature extractor implements."""
 
 from __future__ import annotations
 
@@ -17,14 +12,6 @@ class FeatureExtractor(nn.Module):
 
     name: str = "base"
     dim: int = 0
-    #: Does constructing this extractor require knowing which scenario it is
-    #: for? False for the pretrained backbones -- one set of weights serves every
-    #: scenario -- and True for a domain-trained one, whose whole premise is that
-    #: the weights ARE the scenario. ``cache_features.py`` reads this to decide
-    #: whether to pass ``scenario=``, so a new domain-trained procedure needs no
-    #: change there.
-    needs_scenario: bool = False
-
     def __init__(self, device: str | torch.device = "cuda", dtype: torch.dtype = torch.float32):
         super().__init__()
         self.device = torch.device(device if torch.cuda.is_available() or "cpu" in str(device) else "cpu")

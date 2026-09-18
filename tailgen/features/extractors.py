@@ -147,37 +147,19 @@ class DINOv2FE(FeatureExtractor):
 
 
 # ---------------------------------------------------------------------------
-# The registry. Pretrained backbones, then every registered domain-trained
-# procedure -- one entry per procedure, NOT per scenario: the scenario is an
-# argument, because the same procedure is run separately on each reference set.
+# The registry.
 # ---------------------------------------------------------------------------
-from .domain import DOMAIN_BACKBONES, DomainFE  # noqa: E402  (needs FeatureExtractor)
-
 EXTRACTORS: dict[str, Callable[..., FeatureExtractor]] = {
     "inception": InceptionFE, "clip": CLIPFE, "dinov2": DINOv2FE,
 }
-for _tag in DOMAIN_BACKBONES:
-    EXTRACTORS[_tag] = partial(DomainFE, _tag)
 
-#: The pretrained backbones, in the order the paper reports them. Kept apart
-#: from EXTRACTORS so a script can default to "the three standard ones" while
-#: still ACCEPTING a domain-trained name on the command line.
+#: The pretrained backbones, in the order the paper reports them.
 STANDARD_BACKBONES = ["clip", "inception", "dinov2"]
 
 
 def list_extractors() -> list[str]:
     """Every registered backbone name -- the choices a --backbone flag accepts."""
     return list(EXTRACTORS)
-
-
-def needs_scenario(name: str) -> bool:
-    """Must this extractor be told which scenario it is being built for?
-
-    True exactly for the domain-trained ones, whose weights are the scenario.
-    Read by cache_features.py, so registering a new procedure needs no edit
-    there.
-    """
-    return name in DOMAIN_BACKBONES
 
 
 def get_extractor(name: str, **kwargs) -> FeatureExtractor:

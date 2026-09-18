@@ -1,20 +1,15 @@
-"""The metric registry: where a new method plugs in.
+"""The metric registry: the six statistics this benchmark reports.
 
 A metric is a function ``fn(ctx) -> dict[str, float]``. It is handed a
 :class:`Ctx` holding the two feature clouds for one grid cell plus everything
 derivable from the FIXED reference set, precomputed once for the whole grid.
-Its keys become CSV columns named ``{backbone}_{key}`` -- the same schema the
-real sweep writes, so ``experiments/plot_underdetermination.py`` picks up a new
-metric with no change at all, as long as its name is added to ``LOWER_IS_BETTER``
-there or it is fine with the default "lower = better" label.
+Its keys become CSV columns named ``{backbone}_{key}``.
 
-To add a method, write a function and decorate it::
-
-    @register("mymetric")
-    def mymetric(ctx):
-        return {"mymetric": some_score(ctx.f_ref, ctx.f_fake)}
-
-then run ``python experiments/sweep_grid.py --metrics fd prdc mymetric``.
+Registered here: ``fd`` (Frechet distance), ``mmd`` (CMMD's kernel two-sample
+statistic) and ``prdc`` (precision, recall, density, coverage in one k-NN pass).
+Adding one means writing the function, decorating it with ``@register``, and
+giving it a label and an orientation in ``tailgen/experiments/plot_underdetermination.py``
+(``PRETTY_M``, ``LOWER_IS_BETTER``, ``METRIC_ORDER``) so the figures pick it up.
 """
 
 from __future__ import annotations
@@ -25,6 +20,7 @@ from typing import Any, Callable, Dict
 import numpy as np
 
 from .frechet import ReferenceStats
+from .mmd import MMDReference
 from .prdc import compute_prdc, knn_radii
 
 
@@ -56,8 +52,9 @@ class Ctx:
     f_anom_all: np.ndarray = None     # the anomaly pool, all cached rows
     n_inliers: int = 0
     n_anomalies: int = 0
-    # free-form slot for anything a new method wants to cache across cells;
-    # the sweep creates it once and hands the same dict to every call.
+    # free-form slot for whatever a metric wants to cache across cells; the
+    # sweep creates it once and hands the same dict to every call. `mmd`
+    # keeps its reference-side kernel mean here.
     scratch: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -74,10 +71,7 @@ def register(name: str):
 
 
 # ---------------------------------------------------------------------------
-# The five baselines. Identical calls to the ones in
-# the grid sweep -- these exist so a metric can be
-# diffed against the real one, and so a new method is always plotted next to
-# what it has to beat.
+# The metrics themselves.
 # ---------------------------------------------------------------------------
 
 
@@ -94,65 +88,19 @@ def prdc(ctx: Ctx) -> Dict[str, float]:
                         real_radii=ctx.ref_radii)
 
 
-# Set from sweep_grid.py's --score-k / --score-r / --score-q.
-PARAMS: Dict[str, Any] = {"k": None, "r": 10, "q": 0.1}
+@register("mmd")
+def mmd(ctx: Ctx) -> Dict[str, float]:
+    """CMMD's kernel two-sample statistic -- see tailgen.metrics.mmd.
 
-
-def knn_dist_to(y: np.ndarray, x: np.ndarray, k: int, device: str,
-                chunk: int = 2048) -> np.ndarray:
-    """Distance from each row of ``y`` to its k-th nearest neighbour in ``x``.
-
-    The cross-set counterpart of ``tailgen.metrics.prdc.knn_radii``, which takes
-    ``kthvalue(k + 1)`` because a point is its own nearest neighbour at distance
-    0. Here ``y`` and ``x`` are disjoint sets, so there is no self-distance to
-    skip and the k-th value is ``kthvalue(k)``. Reduced blockwise: at n = 10000
-    the full matrix is 400 MB and every cell would need one.
+    The reference-side kernel mean depends on Pr alone, which the grid holds
+    fixed, so it is built once and kept in ``ctx.scratch`` for the other 120
+    cells -- the same amortisation ``ref_stats`` and ``ref_radii`` already get.
     """
-    import torch
-
-    d = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
-    xt = torch.as_tensor(np.asarray(x, dtype=np.float32), device=d)
-    yt = torch.as_tensor(np.asarray(y, dtype=np.float32), device=d)
-    if k > len(xt):
-        raise ValueError(f"k={k} exceeds the reference set size {len(xt)}")
-    out = torch.empty(len(yt), device=d)
-    for i in range(0, len(yt), chunk):
-        blk = torch.cdist(yt[i : i + chunk], xt)
-        out[i : i + chunk] = blk.kthvalue(k, dim=1).values
-    return out.cpu().numpy()
+    ref = ctx.scratch.get("mmd_ref")
+    if ref is None:
+        ref = ctx.scratch["mmd_ref"] = MMDReference(ctx.f_ref, device=ctx.device)
+    return {"mmd": ref.mmd(ctx.f_fake)}
 
 
-def cvar(scores: np.ndarray, q: float) -> float:
-    """Mean of the largest ``ceil(q * n)`` scores -- sort, take the top q."""
-    s = np.asarray(scores, dtype=np.float64)
-    if s.size == 0:
-        return float("nan")
-    m = max(1, int(np.ceil(q * s.size)))
-    # argpartition is O(n) and enough: the tail mean needs the top-m as a SET.
-    return float(np.partition(s, s.size - m)[s.size - m:].mean())
-
-
-
-# ---------------------------------------------------------------------------
-# YOUR NEXT METHOD GOES HERE.
-#
-# The goal the grid is built to test: iso-contours that run VERTICALLY, i.e. a
-# score that moves with delta (fidelity) and is flat in alpha (contamination),
-# so the number alone says which failure the practitioner has.
-#
-# Everything on ctx is already on the CPU as float32 numpy. If the method needs
-# a fake-side k-NN radius, `knn_radii(ctx.f_fake, ctx.k, ctx.device)` is the
-# same helper PRDC uses. Use ctx.scratch to hold anything expensive that depends
-# only on f_ref -- it is shared across all cells of one run.
-#
-# @register("mymetric")
-# def mymetric(ctx: Ctx) -> Dict[str, float]:
-#     r = ctx.scratch.get("my_ref_thing")
-#     if r is None:
-#         r = ctx.scratch["my_ref_thing"] = expensive_on_ref(ctx.f_ref)
-#     return {"mymetric": score(r, ctx.f_fake)}
-# ---------------------------------------------------------------------------
-
-
-__all__ = ["Ctx", "METRICS", "PARAMS", "register", "cvar", "knn_dist_to",
-           "over_representation", "knn_radii", "ReferenceStats", "compute_prdc"]
+__all__ = ["Ctx", "METRICS", "register", "knn_radii", "ReferenceStats",
+           "compute_prdc", "MMDReference"]

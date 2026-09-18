@@ -140,7 +140,7 @@ def _shapes(counts, seed: int, **fixed: Any):
 # 2024), the mechanism they use to explain hallucinated fingers, and the
 # interleaving is what stops "more objects" from being a shortcut: the two
 # pools have the same mean count, so total ink has a matched mean across them
-# (measured AUROC 0.52, chance is 0.50 -- see experiments/tune_shapes.py).
+# (measured AUROC 0.52, chance is 0.50).
 _SHAPES_KW = dict(n=60000, size=256, base_frac=0.035, size_jitter=0.35)
 
 

@@ -31,8 +31,8 @@ object size shrink with it. One of the two must vary, so it is made
 UNINFORMATIVE rather than constant: object radii are drawn from a wide
 distribution that does not depend on the count, which fixes the mean object
 scale across pools and leaves ink with matched means and heavily overlapping
-spreads. ``--size-jitter`` controls that width; ``experiments/tune_shapes.py``
-picks it by driving the AUROC of both cues to chance.
+spreads. ``--size-jitter`` controls that width; it was calibrated once by
+driving the AUROC of both cues to chance.
 
 The images are RENDERED ON DEMAND from ``(seed, index)``, so the dataset is a
 deterministic function of its parameters, supports random access, and occupies
