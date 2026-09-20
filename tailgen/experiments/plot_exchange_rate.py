@@ -14,14 +14,28 @@ normalisation, unlike verticality.
 Estimated per grid cell by finite differences on the raw metric surface and
 summarised by the median over cells (the ratio is heavy-tailed wherever
 dM/ddelta passes through zero, so the mean is not usable). The figure plots the
-SIGNED median, with both axes rescaled to the sweep ([0, 1] over the alpha and
-delta ranges) so a rate of -1 trades the whole contamination range for the whole
-degradation range. The rescaling multiplies every rate by the same constant, so
-signs and relative heights are unchanged. Plotted on a symlog axis whose linear
-piece (|rate| < 1e-3) lies below every nonzero bar, i.e. log everywhere it matters: negative means the contours fall (both failures
-move the score the same way, so they genuinely trade), positive means they rise
-(one failure improves the score). A metric whose sign is mixed across the grid
-has a median near zero, which is the honest summary of "no consistent trade".
+SIGNED median in the rate's own units, percent of image width per point of
+contamination. An earlier version rescaled both axes to [0, 1] over the sweep;
+that is dropped, because every scenario here shares the same alpha and delta
+grids, so the rescaling was one global constant (0.02) that relabelled the ticks
+and moved no bar. The raw rate is physical and self-describing, which is what the
+opening paragraph claims for it.
+
+Plotted on a LINEAR axis, because the paper's claim is that these contours are
+near-horizontal -- i.e. that the rate is ~0 -- and only a linear axis draws zero
+as zero. The earlier symlog put its linear piece below every nonzero bar, which
+inverted the intent: it stretched the near-zero region and drew a rate of 0.046
+(contours rising by 4.6% of the panel) at 56% of the axis height. Sign reads as
+before: negative means the contours fall (both failures move the score the same
+way, so they genuinely trade), positive means they rise (one failure improves the
+score), and a metric whose sign is mixed across the grid has a median near zero,
+which is the honest summary of "no consistent trade".
+
+The rate is unbounded. The axis is therefore a zoom, not a range: +/-0.25 clips 7
+of the 90 bars and buys height for the 83 that matter, which is the point, since
+the claim being made is that most of these contours are near-horizontal. Nothing
+sits between 0.25 and the outliers, so a wider axis is empty space. Clipped bars
+are marked with a caret and their values are in ``exchange_rate.csv``.
 
     python tailgen/experiments/plot_exchange_rate.py
 """
@@ -48,7 +62,7 @@ SHORT_BB = {"inception": "InceptionV3", "clip": "CLIP ViT-B/32", "dinov2": "DINO
 SHORT_SC = P.PRETTY_SC
 SHORT_M = {"fd": "FD", "mmd": "MMD", "precision": "Precision", "density": "Density",
            "recall": "Recall", "coverage": "Coverage"}
-LINTHRESH = 1e-3     # below the smallest nonzero |rate|, so every bar is on the log part
+CLIP = 0.25          # beyond this, drawn as a caret; see the note in the docstring
 # Six series now: FD, MMD, Precision, Density, Recall, Coverage.
 PALETTE = ["#2a78d6", "#7b4fc9", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
 
@@ -122,20 +136,25 @@ def main() -> None:
     for i, bb in enumerate(backbones):
         ax = axes[0][i]
         for j, s in enumerate(stats):
-            v = [t.loc[(t.scenario == sc) & (t.backbone == bb) & (t.stat == s),
-                       "signed_norm"].pipe(lambda z: z.iloc[0] if len(z) else np.nan)
-                 for sc in scenarios]
-            ax.bar(x + (j - (len(stats) - 1) / 2) * w, v, w * 0.9,
+            v = np.array([t.loc[(t.scenario == sc) & (t.backbone == bb) & (t.stat == s),
+                                "signed_rate"].pipe(lambda z: z.iloc[0] if len(z) else np.nan)
+                          for sc in scenarios], float)
+            xs = x + (j - (len(stats) - 1) / 2) * w
+            ax.bar(xs, np.clip(v, -CLIP, CLIP), w * 0.9,
                    color=PALETTE[j % len(PALETTE)], edgecolor="black",
                    linewidth=0.4, zorder=2, label=SHORT_M.get(s, s))
-        # A log axis cannot cross zero; the symlog's linear piece is kept to a sliver
-        # below every nonzero bar so the scale is logarithmic on both sides.
-        ax.set_yscale("symlog", linthresh=LINTHRESH, linscale=0.1)
-        ticks = [-1, -0.1, -0.01, 0, 0.01, 0.1, 1]
-        ax.set_yticks(ticks)
-        ax.set_yticklabels([r"$0$" if t_ == 0 else
-                            rf"${'-' if t_ < 0 else ''}10^{{{int(np.log10(abs(t_)))}}}$"
-                            for t_ in ticks])
+            # Off-scale bars keep their sign and say so, rather than silently
+            # reading as exactly +/-1.
+            for xi, raw in zip(xs, v):
+                if np.isfinite(raw) and abs(raw) > CLIP:
+                    ax.plot(xi, np.sign(raw) * CLIP * 1.06,
+                            marker="^" if raw > 0 else "v", ms=3.5,
+                            color=PALETTE[j % len(PALETTE)], mec="black", mew=0.4,
+                            zorder=5, clip_on=False)
+        # Linear and zoomed, so that a bar near zero, which is a
+        # near-horizontal contour, still reads as one.
+        ax.set_ylim(-CLIP * 1.15, CLIP * 1.15)
+        ax.set_yticks([-0.2, -0.1, 0, 0.1, 0.2])
         ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
         ax.axhline(0, color="black", lw=0.8, zorder=4)
         ax.set_xlim(-0.5, len(scenarios) - 0.5)
@@ -163,7 +182,7 @@ def main() -> None:
     plt.close(fig)
     print(f"-> {args.out}")
     print(t.pivot_table(index=["scenario", "backbone"], columns="stat",
-                        values="signed_norm").round(3).to_string())
+                        values="signed_rate").round(3).to_string())
     print(f"\nfraction of cells where the two failures genuinely trade: "
           f"{t.frac_trading.min():.2f}-{t.frac_trading.max():.2f}")
 

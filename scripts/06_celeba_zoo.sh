@@ -27,9 +27,9 @@
 #   N=64 STAGE=06_celeba_zoo_smoke ./scripts/06_celeba_zoo.sh
 #
 # PRODUCES, all under output/06_celeba_zoo/
-#   ranking_table.csv            THE PAPER'S TABLE: every metric's ranking of
-#                                the roster in each space, plus CVaR_0.01
-#   metrics.csv                  the raw values (wide: metrics_wide.csv)
+#   scores_table.{csv,tex}       APPENDIX TABLE: every metric in every space
+#   ranking_table.{csv,tex}      MAIN TABLE: the same scores as ranks
+#   metrics.csv                  everything scoring produced, unfiltered
 #   images/, features/, scores/  the exact pixels embedded, and their embeddings
 #   zoo_tails_dinov2_top25.png   the paper's inversion panel
 source "$(dirname "$0")/_lib.sh"
@@ -66,7 +66,7 @@ python tailgen/experiments/generate_zoo.py \
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail "generation ($LOG_DIR/generate.log)"
 
 log "phase 2/4  score: FD, P/R/D/C and CVaR in $BACKBONES"
-if have "$OUT/metrics.csv" "$OUT/ranking_table.csv"; then
+if have "$OUT/metrics.csv"; then
     skip "scoring"
 else
     python tailgen/experiments/score_zoo.py \
@@ -88,14 +88,17 @@ python tailgen/experiments/panel_inversion.py \
     2>&1 | tee "$LOG_DIR/panel.log"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail "panel ($LOG_DIR/panel.log)"
 
-# THE PAPER'S TABLE. Every metric's ranking of the roster in every feature space,
-# plus CVaR at tau=0.01 -- the claim is about orderings, so the table states them
-# rather than leaving the reader to sort a page of values.
-log "phase 4/4  ranking table"
-python tailgen/experiments/zoo_ranking_table.py --in "$OUT" --tau 0.01 \
-    || fail "zoo_ranking_table"
+# THE PAPER'S TWO TABLES, in order: the appendix's raw scores, then the main
+# text's ranks READ BACK FROM THAT CSV. Nothing is measured twice, so the two
+# tables cannot disagree about what was measured.
+log "phase 4/4  tables"
+python tailgen/experiments/zoo_scores_table.py --in "$OUT" --models $MODELS \
+    || fail "zoo_scores_table"
+python tailgen/experiments/zoo_ranking_table.py --in "$OUT" --models $MODELS \
+    --tau 0.01 || fail "zoo_ranking_table"
 
-produced "$OUT/ranking_table.csv" "$OUT/metrics.csv" \
+produced "$OUT/ranking_table.csv" "$OUT/ranking_table.tex" \
+         "$OUT/scores_table.csv" "$OUT/scores_table.tex" "$OUT/metrics.csv" \
          "$OUT/panel_tails_index.csv" \
          "$FIGS/zoo_tails_dinov2_top${PER_BLOCK}.png"
 summary
