@@ -1,4 +1,4 @@
-"""The zoo's LaTeX tables, in ICLR 2027 house style.
+"""The zoo's LaTeX tables.
 
 TWO TABLES
 
@@ -8,11 +8,12 @@ TWO TABLES
                  the page.
   metrics table  the same models' raw values, for the appendix.
 
-STYLE. The ICLR style file does not load ``booktabs``: its sample table uses
-plain ``\\hline`` rules, ``{\\bf ...}`` headers, a ``center`` environment, and the
-``\\caption`` BEFORE the tabular. Both tables are set in ``tabular*`` at
-``\\textwidth`` so they fill the text block instead of floating in the middle of
-the page. ``--booktabs`` restores the other style for a non-ICLR venue.
+STYLE. The default is the plainest thing that works without extra packages:
+``\\hline`` rules, ``{\\bf ...}`` headers, a ``center`` environment, and the
+``\\caption`` BEFORE the tabular, so the tables drop into a class that does not
+load ``booktabs``. Both are set in ``tabular*`` at ``\\textwidth`` so they fill
+the text block instead of floating in the middle of the page. ``--booktabs``
+switches to booktabs rules where the class does load it.
 
 Run::
 
@@ -173,7 +174,7 @@ def main() -> None:
                    help="Drop the $A_{knn}$ mean column. It is CVaR at tau=1 and "
                         "the tightest available control -- keep it somewhere.")
     p.add_argument("--booktabs", action="store_true",
-                   help="Use booktabs rules instead of the ICLR house style.")
+                   help="Use booktabs rules instead of plain \\hline rules.")
     p.add_argument("--out", default=os.path.join(REPO, "output", "06_celeba_zoo"))
     p.add_argument("--out-dir", default=None)
     p.add_argument("--ref-name", default=r"CelebA-HQ $256^2$",
