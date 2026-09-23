@@ -14,13 +14,12 @@ venv/
 *.pth
 *.safetensors
 
-# Every stage writes its figures next to its CSVs, so output/ is full of PNGs
-# that regenerate in seconds. The CSVs themselves ARE tracked -- they cost
-# ~90 GPU-minutes. figures/ holds the paper's copies and is force-added.
-output/**/*.png
+# Results and figures stay out of the repo. Everything under output/ is written
+# by the numbered scripts, and figures/ holds the paper's copies of them.
+/output/
+/figures/
 
 # The previous flat layout, kept until every stage has been re-run and checked.
-/output/stale/
 /logs/stale/
 
 # Feature caches: hours of GPU to build, hundreds of MB, fully reproducible
@@ -43,3 +42,4 @@ output/**/*.png
 *.npz
 *.png
 *.tex
+*.json
