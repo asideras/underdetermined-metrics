@@ -101,23 +101,9 @@ is complete; these two are not in the repo:
   then runs in minutes. With the images in place the three stages run as listed
   above and need nothing else.
 
-**The hand annotations cannot be regenerated, and they are included here.**
-Stage 09 reads them:
-
-- `manual_annotations/hands128_adm/label225_{KEY,TEMPLATE}.csv` — 225 ADM
-  samples labelled by hand (3 = not a hand, 2 = wrong finger count, 1 = a
-  correct hand) on a shuffled sheet, so the ranking under test could not anchor
-  the labels, plus the key mapping each sheet cell back to its sample row.
-  `label225.png` is that sheet, the 225 samples as they were shown to the
-  annotator.
-- `manual_annotations/celeba/worst_samples_invisible - annotator {1,2,3}.csv` —
-  three annotators' scores of the CelebA zoo's worst samples, with
-  `annotator_stats.ipynb` computing their agreement.
-
-Each was assigned once by hand and nothing in this repo reproduces them. They
-are keyed to sample row numbers, and row `k` is seed `k`, so a rerun of stage 08
-puts the same seed under the same label. The pixels are a different matter:
-sampling is deterministic per seed but not batch-invariant, so a rerun with a
-different batch size or device split gives visibly the same image rather than a
-bit-identical one. Stage 08 therefore saves its images instead of regenerating
-them, and those saved images are what was annotated.
+**The annotations are provided.** Both hand-labelling passes ship with the
+code, together with the sheets they were assigned on: the 225 ADM samples and
+their labels in `manual_annotations/hands128_adm/`, and three annotators' scores
+of the CelebA zoo's worst samples in `manual_annotations/celeba/`, with
+`annotator_stats.ipynb` computing their agreement. Each was assigned once by
+hand and nothing here regenerates them.
