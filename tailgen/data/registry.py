@@ -219,7 +219,7 @@ DATASETS: Dict[str, DatasetSpec] = {
         native_size=(256, 256),
         notes="Anomaly injection for benchmark count-shapes; 60000 scenes of 3 or 5 objects.",
     ),
-    # --- hands: 11k Hands preprocessed ONCE to 128px, see data/hands128/README.md ---
+    # --- hands: 11k Hands preprocessed ONCE to 128px ---
     # Local folders, not hub repos: the original photos and the build code were
     # deleted, so these PNGs ARE the dataset. The hands zoo's generators are trained
     # on train and scored against reference, which is disjoint from it.

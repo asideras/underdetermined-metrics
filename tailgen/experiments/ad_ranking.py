@@ -58,7 +58,7 @@ def detector_scores(name, ref, test, seed, knn_k, ocsvm_n):
     sc = StandardScaler().fit(ref)
     R, T = sc.transform(ref), sc.transform(test)
     if name == "Mahalanobis":
-        # Same settings as ad_separability.py: Ledoit-Wolf shrinkage keeps the inverse
+        # Ledoit-Wolf shrinkage keeps the inverse
         # covariance from amplifying near-null directions.
         from sklearn.covariance import LedoitWolf
         return LedoitWolf().fit(R).mahalanobis(T)
@@ -66,7 +66,7 @@ def detector_scores(name, ref, test, seed, knn_k, ocsvm_n):
         from sklearn.neighbors import LocalOutlierFactor
         return -LocalOutlierFactor(n_neighbors=20, novelty=True).fit(R).score_samples(T)
     if name == "PCA":
-        # covariance_eigh pinned as in ad_separability.py: the auto solver is randomized here.
+        # covariance_eigh is pinned: the auto solver is randomized here.
         from sklearn.decomposition import PCA
         p = PCA(n_components=min(64, R.shape[1], len(R)), svd_solver="covariance_eigh").fit(R)
         return ((T - p.inverse_transform(p.transform(T))) ** 2).sum(1)

@@ -234,26 +234,9 @@ ZOO: dict[str, ModelSpec] = {
         checkpoint=os.path.join(HANDS_CKPT, "adm128"),
         notes="543M params, the guided-diffusion FFHQ-128 width; same 5000 training "
               "images; 4000 of them are also in the 10k reference"),
-    # --- the rest of the 5000-image roster, so the 128px table is like for like ---
-    # Same training set as the ADM above: data/hands128/train5k.
-    "ldm-hands5k": ModelSpec(
-        key="ldm-hands5k", family="latent-diffusion",
-        arch="LDM UNet (base width 128) + CelebA-HQ LDM's VQ-f4, frozen",
-        source="trained here: tailgen/experiments/train_diffusion.py --space latent, hands128/train5k",
-        label="LDM (200 steps)", steps=200, scheduler="DDIM", dtype="float32",
-        vae_scaling_factor=1.0, allow_tf32=True, resolution=128,
-        checkpoint=os.path.join(HANDS_CKPT, "ldm_5k", "pipeline"),
-        notes="EMA weights; 5000 training images, 4000 of them also in the 10k reference"),
-    **{
-        f"stylegan2-hands5k-psi{psi:g}": ModelSpec(
-            key=f"stylegan2-hands5k-psi{psi:g}", family="gan",
-            arch="StyleGAN2-ADA (cbase 16384)",
-            source="trained here: vendor/stylegan3/train.py --cfg=stylegan2, hands128/train5k",
-            label=rf"StyleGAN2 $\psi$={psi:g}", psi=psi, resolution=128,
-            checkpoint=os.path.join(HANDS_CKPT, "stylegan2_5k", "best.pkl"),
-            notes="G_ema of the best fid50k_full snapshot; 5000 training images")
-        for psi in (0.7, 1.0)
-    },
+    # The ADM is the whole hands roster. A StyleGAN2 and an LDM were trained on
+    # the same 5000 images for a like-for-like table, but no result in the paper
+    # rests on them, so they are not carried here.
 }
 
 #: The default roster, in the order the table reports it: the GAN's psi curve
@@ -267,8 +250,7 @@ CELEBA_MODELS = [f"stylegan2-psi{p:g}" for p in (0.7, 1.0)] + \
 CELEBA_SCENARIO = "ood-faces"
 CELEBA_DATASET = "celeba-hq-256"
 
-HANDS5K_MODELS = ["stylegan2-hands5k-psi0.7", "stylegan2-hands5k-psi1",
-                  "ldm-hands5k", "adm-hands128"]
+HANDS5K_MODELS = ["adm-hands128"]
 
 
 @dataclass(frozen=True)
@@ -288,7 +270,8 @@ class Roster:
 ROSTERS: dict[str, Roster] = {
     "celebahq": Roster(tuple(CELEBA_MODELS), CELEBA_DATASET, CELEBA_SCENARIO, CELEBA_RESOLUTION,
                        os.path.join(REPO, "output", "06_celeba_zoo")),
-    # Every model trained on the SAME 5000 images, so the rows are comparable.
+    # The 128px ADM trained here on data/hands128/train5k; stage 09 annotates
+    # its samples and ranks them.
     "hands5k": Roster(tuple(HANDS5K_MODELS), "hands128-reference", "hands", 128,
                       os.path.join(REPO, "output", "08_hands_eval")),
 }

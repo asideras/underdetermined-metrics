@@ -6,8 +6,10 @@
                         so the panels are directly comparable with the main
                         contour figure.
 
-  aggregation_tau.png   Figure B. The exchange rate against tau, log x, one line
-                        per scenario. Shows the effect is a regime, not a single
+  aggregation_tau.png   Figure B. The SIGNED exchange rate against tau, log x,
+                        symlog y, one line per scenario -- signed as in
+                        exchange_rate_main.png (plot_exchange_rate), so the two
+                        figures read the same way. Shows the effect is a regime, not a single
                         tuned number, and that the two scenarios respond
                         differently -- which is the whole claim.
 
@@ -40,6 +42,7 @@ import os
 import sys
 
 import matplotlib
+import matplotlib.ticker
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -186,48 +189,39 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(5.2, 3.2))
     # alpha is swept over (0, 0.1], so "tau = alpha" is a BAND, not a line: the
     # shading is where the tail budget matches the contamination actually present.
+    # Unlabelled on purpose: the band is explained in the paper's caption,
+    # not on the figure.
     ax.axvspan(0.01, 0.10, color="0.88", zorder=0)
-    ax.text(0.032, 0.02, r"$\tau=\alpha$", fontsize=8, color="0.35",
-            ha="center", transform=ax.get_xaxis_transform())
     # Cycle the palette rather than naming two entries: zip() against a
     # two-element list silently DROPS a third scenario from the figure.
     for sc, colour in zip(args.scenarios,
                           [SCENARIO_PALETTE[i % len(SCENARIO_PALETTE)]
                            for i in range(len(args.scenarios))]):
         v = [by_tau.loc[(by_tau.scenario == sc)
-                        & (by_tau.stat == f"knn_tail_{tkey(x)}"), "rate"]
+                        & (by_tau.stat == f"knn_tail_{tkey(x)}"), "signed_rate"]
              .pipe(lambda z: z.iloc[0] if len(z) else np.nan) for x in args.taus]
-        # HOLLOW MARKERS ARE A WARNING, not decoration. The rate is a ratio whose
-        # DENOMINATOR is dM/ddelta, and a perfectly vertical contour is exactly
-        # dM/ddelta = 0, so the estimator blows up in the regime it is meant to
-        # reward. frac_trading -- the share of cells where the two failures
-        # genuinely trade (opposite signs) -- is the tell: at 0.5 the sign is a
-        # coin flip and the magnitude is noise around a vertical contour. Read
-        # points below 0.7 as "vertical", not as a number.
-        ft = [by_tau.loc[(by_tau.scenario == sc)
-                         & (by_tau.stat == f"knn_tail_{tkey(x)}"), "frac_trading"]
-              .pipe(lambda z: z.iloc[0] if len(z) else np.nan) for x in args.taus]
         ax.plot(args.taus, v, "-", color=colour, lw=1.8,
-                label=f"{P.PRETTY_SC.get(sc, sc)}  (tail)")
-        for x, y, f in zip(args.taus, v, ft):
-            ax.plot([x], [y], "o", ms=4.5, color=colour,
-                    mfc=colour if f >= 0.7 else "white", mew=1.3)
-        m = by_tau.loc[(by_tau.scenario == sc) & (by_tau.stat == "knn_mean"), "rate"]
-        if len(m):
-            # tau = 1 IS the mean, so the dashed line must meet the curve there.
-            ax.axhline(m.iloc[0], color=colour, lw=1.0, ls="--", alpha=0.8,
-                       label=f"{P.PRETTY_SC.get(sc, sc)}  (mean)")
-    ax.axhline(0.5, color="black", lw=0.9, ls=":", zorder=4)
-    ax.text(0.011, 0.5, "even trade", fontsize=7, va="bottom", color="0.3")
+                # One line per scenario: tau = 1 IS the mean, so the mean is the
+                # sweep's right end point rather than a second series.
+                label=P.PRETTY_SC.get(sc, sc))
+        ax.plot(args.taus, v, "o", ms=4.5, color=colour)
+    # SIGNED, as in exchange_rate_main.png: negative = contours fall (the two
+    # failures genuinely trade), positive = they rise, and a median near zero is
+    # a sign that is mixed across the grid. The rate spans ~-50 to ~+0.02, so the
+    # y axis is symlog -- log cannot carry the sign, linear flattens one scenario
+    # onto zero. The even trade is -0.5 under this sign convention.
+    ax.axhline(0, color="black", lw=0.8, zorder=4)
+    ax.axhline(-0.5, color="black", lw=0.9, ls=":", zorder=4)
+    ax.text(0.011, -0.5, "even trade", fontsize=7, va="top", color="0.3")
     ax.set_xscale("log")
-    ax.set_yscale("log")
+    # Linear within +/-0.1, so the near-zero scenario reads as near zero.
+    ax.set_yscale("symlog", linthresh=0.1, linscale=1.0)
+    yt = [-10, -1, -0.1, 0, 0.1]
+    ax.set_yticks(yt, [f"{y:g}".replace("-", "\u2212") for y in yt])
+    ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+    ax.set_ylim(top=0.12)
     ax.set_xlabel(r"tail fraction  $\tau$")
-    ax.set_ylabel(r"$|d\delta/d\alpha|_{M}$")
-    ax.set_title("Steeper contours are read as contamination", fontsize=9,
-                 fontweight="bold")
-    ax.text(0.5, -0.34, "hollow marker: the contour is vertical enough that "
-            + r"$dM/d\delta \approx 0$ and the ratio is estimator noise",
-            fontsize=6.5, color="0.35", ha="center", transform=ax.transAxes)
+    ax.set_ylabel(r"$d\delta/d\alpha\,|_{M}$")
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
     ax.legend(fontsize=7, frameon=False, ncol=2)

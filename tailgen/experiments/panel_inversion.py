@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -62,18 +63,27 @@ from aggregation_2x2 import cvar
 from model_zoo import get_spec
 
 
-def short_label(m: str) -> str:
+def short_label(m: str, models: Sequence[str] = ()) -> str:
     """Model label without the parenthetical sampler note.
 
     The figure identifies WHICH generator, not how it was sampled: "(ancestral,
     1000)" and "(200 steps)" belong in the caption and the metrics table, where
-    they can be read, rather than in a rotated 9pt gutter label. The truncation
-    stays, because it is the model's identity here -- three StyleGAN entries
-    differ by nothing else.
+    they can be read, rather than in a rotated 9pt gutter label.
+
+    The truncation is part of the identity only when the panel draws MORE THAN
+    ONE StyleGAN row -- there it is the sole thing telling them apart. A panel
+    with a single StyleGAN row has nothing to disambiguate, and the psi then
+    reads as a property of the generator being emphasised rather than as a
+    row id, so it is dropped. ``models`` is the panel's full roster; leave it
+    empty to keep the truncation unconditionally.
     """
+    label = get_spec(m).label.split("(")[0].strip()
+    arch = get_spec(m).arch
+    if sum(get_spec(x).arch == arch for x in models) < 2:
+        return label.split(r" $\psi$")[0]
     # The psi goes on its own line: rotated beside a row, "StyleGAN2 psi=0.7" is
     # longer than the row is tall and runs into the next StyleGAN row's label.
-    return get_spec(m).label.split("(")[0].strip().replace(r" $\psi$", "\n" + r"$\psi$")
+    return label.replace(r" $\psi$", "\n" + r"$\psi$")
 
 #: Printed next to each block so the picture and the table are attached.
 PRETTY = {"precision": "precision", "density": "density", "knn_mean": r"$A_{knn}$ mean"}
@@ -227,7 +237,7 @@ def panel_models(models: list, backbone: str, tau: float, args, scores: dict,
                                 "knn_score": float(np.asarray(s)[int(row)]),
                                 "image": index[m].at[int(row), "image"]})
         y = 1.0 - (head_in + (r + 0.5) * row_in) / fig_h
-        fig.text(lab_in / fig_w * 0.42, y, short_label(m),
+        fig.text(lab_in / fig_w * 0.42, y, short_label(m, models),
                  rotation=90, va="center", ha="center", fontsize=11)
 
     fig.savefig(path, dpi=args.dpi)

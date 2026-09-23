@@ -12,6 +12,8 @@
 # PRODUCES, all under output/10_supporting_figures/
 #   degradation/<scenario>_degradation.png   original -> degraded strips
 #   degradation/<scenario>_ood.png           the inlier/anomaly contrast
+#   degradation/delta_examples.png           the paper's strip: one row of the
+#                                            ood-faces, ood-scenes, count-shapes strips
 #   preprocess/<scenario>_preprocess.png     every geometric stage, traced
 source "$(dirname "$0")/_lib.sh"
 

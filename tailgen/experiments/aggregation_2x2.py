@@ -175,17 +175,17 @@ def sha(a: np.ndarray) -> str:
 
 
 def check_same_features(cache_dir, scenario, backbone, n, seed, feats) -> str:
-    """CHECK 5: the features here are byte-identical to the AD study's.
+    """CHECK 5: the features here are byte-identical to the ceilings study's.
 
-    Loaded through ad_separability's OWN loader rather than by re-reading the
-    path, so a divergence in how that script resolves the cache would show up
-    here as a hash mismatch instead of passing silently.
+    Loaded through ceilings.py's OWN loader rather than by re-reading the path,
+    so a divergence in how that script resolves the cache would show up here as
+    a hash mismatch instead of passing silently.
     """
-    import ad_separability as AD
-    other = AD.load_cache(cache_dir, scenario, backbone, n, seed)
+    import ceilings as CE
+    other = CE.load_cache(cache_dir, scenario, backbone, n, seed)
     bad = [k for k in ("ref", "anom") if k not in other or sha(other[k]) != sha(feats[k])]
     if bad:
-        raise SystemExit(f"[{scenario}] features differ from ad_separability's for {bad}")
+        raise SystemExit(f"[{scenario}] features differ from ceilings.py's for {bad}")
     return sha(feats["ref"])
 
 
@@ -206,20 +206,18 @@ def main() -> None:
                    help="Tail fractions for CVaR_tau, one column each. Keep 1.0: it "
                         "reproduces the mean column and is the correctness check.")
     p.add_argument("--score-k", type=int, default=5,
-                   help="k for A_knn. 5, NOT 50: it matches 'kNN (k=5)' in "
-                        "ad_separability.py, so that study's AUROC/AP panel is an upper "
-                        "bound on what any aggregator of THIS score can recover.")
+                   help="k for A_knn: how many nearest reference neighbours the "
+                        "per-sample distance is taken over.")
     p.add_argument("--knn-stat", choices=["mean", "kth"], default="mean",
                    help="A_knn as the MEAN of the k neighbour distances (the spec for "
-                        "this experiment) or the k-TH alone (what ad_separability.py's "
-                        "fit_knn actually returns). They differ; 'kth' makes the two "
-                        "scripts bit-comparable, 'mean' is the smoother statistic.")
+                        "this experiment) or the k-TH alone. They differ; 'mean' is "
+                        "the smoother statistic.")
     p.add_argument("--no-l2", action="store_true",
-                   help="Skip L2 normalisation. Default matches ad_separability.py, "
-                        "which L2-normalises unless told otherwise.")
+                   help="Skip L2 normalisation, which is on by default here and in "
+                        "ceilings.py.")
     p.add_argument("--standardize", action="store_true",
-                   help="Also standardise on the reference set, as ad_separability.py "
-                        "does after its L2 step. Off by default: a per-dimension "
+                   help="Also standardise on the reference set, as ceilings.py does "
+                        "after its L2 step. Off by default: a per-dimension "
                         "rescaling changes which points are in the tail, and the "
                         "aggregation claim is cleaner on plain normalised features.")
     p.add_argument("--grid-in", default=os.path.join(REPO, "output", "02_underdetermination"),

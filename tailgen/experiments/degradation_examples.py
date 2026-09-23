@@ -10,6 +10,11 @@ actually swept, annotated with the `s` each `delta` resolves to at that
 scenario's resolution. Plus one strip of the scenario's OOD images, which is
 what the contamination axis mixes in.
 
+Plus the paper's `delta_examples.png`: one row of each `--strip` scenario's
+figure, stacked. It is cut from the same warped batch rather than
+re-warped, because the noise an image receives depends on the size of the batch
+it is warped in -- a separate one-image warp would draw a different field.
+
     python tailgen/experiments/degradation_examples.py --deltas 0 1 2 4 8 16
 """
 
@@ -39,15 +44,15 @@ def _show(ax, img_chw: torch.Tensor) -> None:
     ax.set_yticks([])
 
 
-def scenario_figure(scenario: str, args) -> str:
-    pair = PAIRS[scenario]
+def degraded_columns(scenario: str, args):
+    """``[(delta, s, uint8 batch)]``: the first ``n_examples`` inliers at every level."""
     size = CANONICAL_SIZES[scenario]
     sigma = default_sigma(size)
     deltas = sorted(set(float(d) for d in args.deltas))
     if 0.0 not in deltas:
         deltas = [0.0] + deltas
 
-    ds = get_dataset(pair.inlier, split=args.split)
+    ds = get_dataset(PAIRS[scenario].inlier, split=args.split)
     imgs = materialize(ds, canonical_size=size, n=args.n_examples, offset=args.offset,
                        canonical_mode=args.canonical_mode, seed=args.seed,
                        num_workers=2, verbose=False)
@@ -57,6 +62,13 @@ def scenario_figure(scenario: str, args) -> str:
         s = s_for_pct(d, size, sigma)
         g = torch.Generator(device=args.device).manual_seed(args.seed + 1000 * deltas.index(d))
         cols.append((d, s, degrade_uint8(imgs, s, sigma=sigma, device=args.device, generator=g)))
+    return cols
+
+
+def scenario_figure(scenario: str, cols, args) -> str:
+    pair = PAIRS[scenario]
+    size = CANONICAL_SIZES[scenario]
+    sigma = default_sigma(size)
 
     n_r, n_c = args.n_examples, len(cols)
     fig, axes = plt.subplots(n_r, n_c, figsize=(1.7 * n_c, 1.75 * n_r), squeeze=False)
@@ -96,9 +108,30 @@ def scenario_figure(scenario: str, args) -> str:
     return path
 
 
+def delta_strip(columns: dict, args) -> str:
+    """One row per (scenario, image index) key; the level headings on the top row only."""
+    rows, picks = list(columns.values()), [k for _, k in columns]
+    n_r, n_c = len(rows), len(rows[0])
+    fig, axes = plt.subplots(n_r, n_c, figsize=(1.7 * n_c, 1.55 * n_r), squeeze=False)
+    for i, cols in enumerate(rows):
+        for j, (_, _, batch) in enumerate(cols):
+            _show(axes[i][j], batch[picks[i]])
+    for j, (d, _, _) in enumerate(rows[0]):
+        axes[0][j].set_title("original" if d == 0 else f"$\\delta$ = {d:g}%", fontsize=9,
+                             fontweight="bold" if d == 0 else "normal")
+    fig.tight_layout()
+    path = os.path.join(args.out, "delta_examples.png")
+    fig.savefig(path, dpi=args.dpi, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--scenarios", nargs="+", default=["ood-faces", "ood-scenes", "attribute-bald", "count-shapes"])
+    p.add_argument("--strip", nargs="*", default=["ood-faces:2", "ood-scenes", "count-shapes"],
+                   help="Scenarios stacked into delta_examples.png, each optionally "
+                        "`:k` for row k of its strip (default 0); none to skip it.")
     p.add_argument("--deltas", type=float, nargs="+", default=[0.0, 1.0, 2.0, 4.0, 6.0, 8.0])
     p.add_argument("--n_examples", type=int, default=4)
     p.add_argument("--offset", type=int, default=0)
@@ -111,8 +144,13 @@ def main() -> None:
     p.add_argument("--out", default="./figures")
     args = p.parse_args()
     os.makedirs(args.out, exist_ok=True)
+    strip = [(sc, int(k or 0)) for sc, _, k in (x.partition(":") for x in args.strip)]
+    columns = {sc: degraded_columns(sc, args)
+               for sc in dict.fromkeys(args.scenarios + [sc for sc, _ in strip])}
     for sc in args.scenarios:
-        scenario_figure(sc, args)
+        scenario_figure(sc, columns[sc], args)
+    if args.strip:
+        delta_strip({(sc, k): columns[sc] for sc, k in strip}, args)
     print(f"figures -> {args.out}", flush=True)
 
 

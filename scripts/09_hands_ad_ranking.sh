@@ -31,6 +31,7 @@
 # PRODUCES, all under output/09_hands_ad_ranking/
 #   probe_labels.csv   the supervised upper bound + its permuted null
 #   ad_ranking.csv     every (space, detector) x {2v1, 3v1}, AP and AUROC
+#   ad_ranking_summary.csv  the paper table as a CSV
 #   ad_ranking.tex     the paper's table
 #   main_detect.tex    the main-text version
 source "$(dirname "$0")/_lib.sh"
@@ -53,7 +54,7 @@ need "$KEY" "nothing: $KEY is committed and cannot be regenerated"
 
 # The probe runs FIRST: ad_ranking.py appends it below a rule as the upper bound
 # on what each space contains, and silently omits it if the CSV is absent.
-log "1/3  supervised probe (is finger count decodable at all?)"
+log "1/4  supervised probe (is finger count decodable at all?)"
 if have "$OUT_DIR/probe_labels.csv"; then
     skip "the probe"
 else
@@ -61,7 +62,7 @@ else
         --out-dir "$ZOO" --model "$MODEL" --csv "$OUT_DIR/probe_labels.csv" || fail "probe_labels"
 fi
 
-log "2/3  the detector battery, $RUNS fits per cell on fresh 80% reference subsamples"
+log "2/4  the detector battery, $RUNS fits per cell on fresh 80% reference subsamples"
 if have "$OUT_DIR/ad_ranking.csv" "$OUT_DIR/ad_ranking.tex"; then
     skip "the battery"
 else
@@ -73,9 +74,15 @@ fi
 
 # Seconds, and a stale table is the one failure this stage must not ship, so it
 # is rebuilt from the CSVs every time.
-log "3/3  main-text table"
+log "3/4  main-text table"
 python tailgen/experiments/make_tables.py --in "$OUT_DIR" --out "$OUT_DIR" || fail "make_tables"
 
+# The same numbers as a CSV, to check the printed table against cell by cell.
+log "4/4  the table as a CSV"
+python tailgen/experiments/ad_ranking_summary.py --in "$OUT_DIR" --out "$OUT_DIR" \
+    || fail "ad_ranking_summary"
+
 produced "$OUT_DIR/probe_labels.csv" "$OUT_DIR/ad_ranking.csv" \
+         "$OUT_DIR/ad_ranking_summary.csv" \
          "$OUT_DIR/ad_ranking.tex" "$OUT_DIR/main_detect.tex"
 summary

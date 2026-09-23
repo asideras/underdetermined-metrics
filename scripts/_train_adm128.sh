@@ -13,9 +13,9 @@
 # is the same recipe at base width 128.
 #
 # THEN, to evaluate against the same 10k reference the other 128px models used:
-#   scripts/08_hands_eval.sh     # generate, score and draw the whole hands5k roster
+#   scripts/08_hands_eval.sh     # sample the trained ADM and embed it
 #
-# NOTE ON THE TABLE. Every hands5k model trains on the same data/hands128/train5k,
+# NOTE. The ADM trains on data/hands128/train5k,
 # 4000 of whose 5000 images are also in the 10k reference, so precision/density/CVaR
 # are optimistic by construction -- equally so for every row, which is what makes the
 # comparison like for like.

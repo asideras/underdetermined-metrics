@@ -9,7 +9,7 @@
 # 02_underdetermination.sh scores a whole 121-cell grid in seconds for any
 # metric, and 03/04 read the same bit-identical features.
 #
-# Needed by: 02_underdetermination.sh, 03_ad_separability.sh, 04_aggregation.sh.
+# Needed by: 02_underdetermination.sh, 04_aggregation.sh, 05_ceilings.sh.
 #
 # n is uniform across scenarios so the grids are comparable; 9500 is the cap,
 # set by attribute-bald (Pr and the inlier pool are disjoint halves of 19010).

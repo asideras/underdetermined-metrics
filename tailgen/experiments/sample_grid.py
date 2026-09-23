@@ -11,8 +11,8 @@ NOTHING IS REGENERATED. The PNGs generate_zoo.py embedded are read off disk, so 
 cell of the grid is a row of the feature matrix and of the A_knn score vector. The
 mapping is written next to the figure: grid <cell, row, col> -> row, seed, file.
 
-    python tailgen/experiments/sample_grid.py --out output/model_zoo_hands5k \\
-        --models adm-hands128 ldm-hands5k --n 100
+    python tailgen/experiments/sample_grid.py --out output/08_hands_eval \\
+        --models adm-hands128 --n 100
 
 Outputs, per model::
 
