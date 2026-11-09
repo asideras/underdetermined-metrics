@@ -18,16 +18,31 @@ source "$(dirname "$0")/_lib.sh"
 
 N=${N:-9500}
 SEED=${SEED:-0}
+DEG=${DEG:-elastic}
 POOL=${POOL:-1900}         # rows per pool per side; D uses 2x this many inliers
 PREP=${PREP:-none}         # raw features: the estimate uses nothing but the two pools
 SPLITS=${SPLITS:-3}
-H=${H:-0.5}                # secant step for D, in delta_pct
-D_WINDOW=${D_WINDOW:-"1 4"}
+# Secant step for D and the window the reported D is taken over, both in the
+# family's own delta units. The step must be the family's level spacing --
+# D compares two CACHED levels -- and the window is the middle of its axis,
+# excluding the top level, where D is undefined.
+case "$DEG" in
+    elastic) H=${H:-0.5};  D_WINDOW=${D_WINDOW:-"1 4"} ;;
+    noise)   H=${H:-0.5};  D_WINDOW=${D_WINDOW:-"1 4"} ;;
+    blur)    H=${H:-0.05}; D_WINDOW=${D_WINDOW:-"0.15 0.35"} ;;
+    jpeg)    H=${H:-10};   D_WINDOW=${D_WINDOW:-"20 70"} ;;
+    *) fail "no D window configured for degradation '$DEG'" ;;
+esac
 BACKBONES=${BACKBONES:-"inception clip dinov2"}
+# Must name the scenarios whose caches exist for THIS family; ceilings.py would
+# otherwise look for all five and stop on the first missing cache.
+SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
 CACHE=${CACHE:-./cache}
-OUT=${OUT:-$OUT_DIR}
+if [ "$DEG" = "elastic" ]; then DEG_DIR=$OUT_DIR; else DEG_DIR=$OUT_DIR/$DEG; fi
+mkdir -p "$DEG_DIR"
+OUT=${OUT:-$DEG_DIR}
 
-banner "STAGE 05  gap and drift ceilings"
+banner "STAGE 05  gap and drift ceilings ($DEG)"
 
 if have "$OUT/ceilings.csv"; then
     skip "the ceilings sweep"
@@ -36,8 +51,8 @@ else
     log "estimating G and D (CPU, minutes per backbone)"
     python tailgen/experiments/ceilings.py \
         --n "$N" --seed "$SEED" --pool "$POOL" --prep "$PREP" --splits "$SPLITS" --h "$H" \
-        --backbones $BACKBONES --cache-dir "$CACHE" --out "$OUT" \
-        --csv-name ceilings.csv || fail "ceilings"
+        --backbones $BACKBONES --scenarios $SCENARIOS --cache-dir "$CACHE" --out "$OUT" \
+        --degradation "$DEG" --csv-name ceilings.csv || fail "ceilings"
 fi
 
 log "reducing to the summary"

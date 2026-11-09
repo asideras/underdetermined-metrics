@@ -40,20 +40,22 @@ import torch
 
 from tailgen.data.registry import list_pairs
 from tailgen.features.extractors import list_extractors
+from tailgen.degradation import get_family, list_families
 
-from cache_features import DEFAULT_DELTAS, cache_paths, dkey
+from cache_features import cache_paths, dkey
 from tailgen.metrics.registry import METRICS, Ctx, ReferenceStats, knn_radii
 
 DEFAULT_ALPHAS = [0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1]
 
 
-def load_cache(cache_dir: str, scenario: str, backbone: str, n: int, seed: int):
-    npz_path, meta_path = cache_paths(cache_dir, scenario, backbone, n, seed)
+def load_cache(cache_dir: str, scenario: str, backbone: str, n: int, seed: int,
+               degradation: str = "elastic"):
+    npz_path, meta_path = cache_paths(cache_dir, scenario, backbone, n, seed, degradation)
     if not os.path.exists(npz_path):
         raise SystemExit(
             f"no feature cache at {npz_path}.\nBuild it first:\n"
             f"  python tailgen/experiments/cache_features.py --scenario {scenario} "
-            f"--backbone {backbone} --n {n} --seed {seed}"
+            f"--backbone {backbone} --n {n} --seed {seed} --degradation {degradation}"
         )
     with np.load(npz_path) as z:
         feats = {k: z[k] for k in z.files}
@@ -69,10 +71,13 @@ def main() -> None:
                         "this stage only reads the cache that backbone wrote.")
     p.add_argument("--n", type=int, default=10000, help="Must match the cache.")
     p.add_argument("--seed", type=int, default=0, help="Must match the cache.")
+    p.add_argument("--degradation", default="elastic", choices=list_families(),
+                   help="Which degradation family's cache to score.")
     p.add_argument("--alphas", type=float, nargs="+", default=DEFAULT_ALPHAS)
-    p.add_argument("--deltas", type=float, nargs="+", default=DEFAULT_DELTAS,
+    p.add_argument("--deltas", type=float, nargs="+", default=None,
                    help="Must be a subset of the cached levels -- degradation is a "
-                        "pixel-space operation and cannot be synthesised here.")
+                        "pixel-space operation and cannot be synthesised here. "
+                        "Default: the family's registered levels.")
     p.add_argument("--k", type=int, default=5, help="k-NN neighbourhood for PRDC.")
     p.add_argument("--metrics", nargs="+", default=None,
                    help=f"Registry entries to run. Default: all "
@@ -85,10 +90,11 @@ def main() -> None:
     device = args.device if torch.cuda.is_available() else "cpu"
     os.makedirs(args.out, exist_ok=True)
     t0 = time.time()
-    tag = f"[sweep {args.scenario}/{args.backbone}@{device}]"
+    tag = f"[sweep {args.scenario}/{args.backbone}/{args.degradation}@{device}]"
 
+    fam = get_family(args.degradation)
     feats, meta, npz_path = load_cache(args.cache_dir, args.scenario, args.backbone,
-                                       args.n, args.seed)
+                                       args.n, args.seed, args.degradation)
     f_ref = feats["ref"]
     f_anom = feats["anom"] if "anom" in feats else np.zeros((0, f_ref.shape[1]),
                                                            dtype=f_ref.dtype)
@@ -97,7 +103,8 @@ def main() -> None:
         raise SystemExit(f"{tag} --n {args.n} but the cache holds {N} reference rows")
 
     alphas = sorted(set(float(a) for a in args.alphas))
-    deltas = sorted(set(float(d) for d in args.deltas))
+    deltas = sorted(set(float(d) for d in (args.deltas if args.deltas is not None
+                                           else fam.levels)))
     max_anom = int(round(max(alphas) * N))
 
     missing = [d for d in deltas if dkey(d) not in feats]
@@ -126,12 +133,14 @@ def main() -> None:
     # the degradation axis, alongside the grid so the plot directory stands alone
     levels = [lv for lv in meta.get("levels", []) if float(lv["delta_pct"]) in deltas]
     if levels:
-        pd.DataFrame([{"scenario": args.scenario, "resolution": meta.get("size"),
+        pd.DataFrame([{"scenario": args.scenario, "degradation": fam.name,
+                       "resolution": meta.get("size"),
                        "sigma_px": meta.get("sigma_px"),
                        "sigma_pct_of_width": meta.get("sigma_pct_of_width"), **lv}
                       for lv in levels]).to_csv(
             os.path.join(args.out, f"levels_{args.scenario}.csv"), index=False)
-    s_of = {float(lv["delta_pct"]): float(lv["s_in"]) for lv in levels}
+    s_of = {float(lv["delta_pct"]): float(lv.get("s_in", float("nan")))
+            for lv in levels}
 
     print(f"{tag} {len(alphas)}x{len(deltas)} cells, dim={f_ref.shape[1]}, "
           f"metrics={metrics}  <- {os.path.basename(npz_path)}", flush=True)
@@ -155,7 +164,8 @@ def main() -> None:
             parts.append(f_anom[:n_anom])
         f_fake = np.concatenate(parts, 0)
 
-        row = {"scenario": args.scenario, "alpha": a, "delta_pct": d,
+        row = {"scenario": args.scenario, "degradation": fam.name,
+               "alpha": a, "delta_pct": d,
                "s_in": s_of.get(d, float("nan")), "n_inliers": n_in,
                "n_anomalies": n_anom, "n_total": N}
         ctx = Ctx(f_ref=f_ref, f_fake=f_fake, ref_radii=ref_radii, ref_stats=ref_stats,

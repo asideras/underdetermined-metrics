@@ -19,6 +19,7 @@ import argparse
 import glob
 import itertools
 import os
+import sys
 
 import matplotlib
 matplotlib.use("Agg")
@@ -26,6 +27,8 @@ import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 LOWER_IS_BETTER = {"fd": True, "mmd": True, "precision": False, "recall": False,
                    "density": False, "coverage": False}
@@ -59,7 +62,8 @@ def pretty(col: str) -> str:
 
 
 def metric_cols(df: pd.DataFrame) -> list[str]:
-    skip = {"scenario", "alpha", "delta_pct", "s_in", "n_inliers", "n_anomalies", "n_total"}
+    skip = {"scenario", "degradation", "alpha", "delta_pct", "s_in",
+            "n_inliers", "n_anomalies", "n_total"}
     return [c for c in df.columns if c not in skip]
 
 
@@ -73,9 +77,31 @@ def arrow_for(col: str) -> str:
     return "lower = better" if LOWER_IS_BETTER.get(m, True) else "higher = better"
 
 
+DEFAULT_DELTA_LABEL = r"degradation  $\delta$  (% of image width)"
+
+
+def delta_label(df) -> str:
+    """The y-axis label for whichever degradation family wrote this grid.
+
+    Read off the grid's own ``degradation`` column rather than passed in, so a
+    JPEG grid cannot be drawn with the warp's units on the axis. Grids written
+    before the column existed are elastic.
+    """
+    fam = "elastic"
+    if "degradation" in getattr(df, "columns", ()):
+        vals = df["degradation"].dropna().unique()
+        if len(vals) > 1:
+            raise SystemExit(f"grid mixes degradation families: {sorted(vals)}")
+        if len(vals) == 1:
+            fam = str(vals[0])
+    sys.path.insert(0, REPO)
+    from tailgen.degradation import get_family
+    return rf"degradation  $\delta$  ({get_family(fam).unit_short})"
+
+
 def draw(ax, Z, alphas, deltas, col, n_contours=8, title=None,
          show_xlabel=True, show_ylabel=True, cmap="viridis", contour_color="white",
-         halo=True):
+         halo=True, ylabel=None):
     im = ax.pcolormesh(alphas, deltas, Z, shading="gouraud", cmap=cmap)
     if np.isfinite(Z).sum() > 3 and np.nanmax(Z) > np.nanmin(Z):
         # The iso-contours ARE the result: where one runs diagonally, the metric
@@ -100,7 +126,7 @@ def draw(ax, Z, alphas, deltas, col, n_contours=8, title=None,
     if show_xlabel:
         ax.set_xlabel(r"contamination  $\alpha$")
     if show_ylabel:
-        ax.set_ylabel(r"degradation  $\delta$  (% of image width)")
+        ax.set_ylabel(ylabel or DEFAULT_DELTA_LABEL)
     if title is None:
         title = f"{pretty(col)}\n({arrow_for(col)})"
     if title:
@@ -174,7 +200,8 @@ def main() -> None:
 
         for c in cols:
             fig, ax = plt.subplots(figsize=(6.4, 4.8))
-            im = draw(ax, pivot(df, c, alphas, deltas), alphas, deltas, c)
+            im = draw(ax, pivot(df, c, alphas, deltas), alphas, deltas, c,
+                      ylabel=delta_label(df))
             fig.colorbar(im, ax=ax)
             fig.tight_layout()
             fig.savefig(os.path.join(out, f"{sc}_{c}.png"), dpi=args.dpi, bbox_inches="tight")
@@ -199,6 +226,7 @@ def main() -> None:
                 # repeating both in every subplot's own title.
                 title = f"{PRETTY_M.get(m, m)}\n({arrow_for(c)})" if i == 0 else ""
                 im = draw(ax, pivot(df, c, alphas, deltas), alphas, deltas, c,
+                          ylabel=delta_label(df),
                           n_contours=6, title=title,
                           show_xlabel=(i == nrow - 1), show_ylabel=(j == 0))
                 fig.colorbar(im, ax=ax)

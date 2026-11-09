@@ -23,15 +23,20 @@
 source "$(dirname "$0")/_lib.sh"
 
 N=${N:-9500}
+DEG=${DEG:-elastic}
 SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
 BACKBONES=${BACKBONES:-"clip inception dinov2"}
 METRICS=${METRICS:-"fd prdc mmd"}
-OUT=${OUT:-$OUT_DIR}
-FIGS=${FIGS:-$OUT_DIR}     # figures land beside the CSVs they come from
+# A non-elastic family writes under its own subdirectory, so the paper's
+# elastic grids and figures are never overwritten by an ablation run.
+if [ "$DEG" = "elastic" ]; then DEG_DIR=$OUT_DIR; else DEG_DIR=$OUT_DIR/$DEG; fi
+mkdir -p "$DEG_DIR"
+OUT=${OUT:-$DEG_DIR}
+FIGS=${FIGS:-$DEG_DIR}     # figures land beside the CSVs they come from
 DEV=${DEV:-"cuda:0"}
 CACHE=${CACHE:-./cache}
 
-banner "STAGE 02  underdetermination"
+banner "STAGE 02  underdetermination ($DEG)"
 
 
 # ---- the sweep: one file per (scenario, backbone) --------------------------
@@ -53,7 +58,7 @@ if [ ${#pending[@]} -gt 0 ]; then
         set -- $job
         python tailgen/experiments/sweep_grid.py --scenario "$1" --backbone "$2" --n "$N" \
             --metrics $METRICS --device "$DEV" --cache-dir "$CACHE" \
-            --out "$OUT/_$2" || fail "sweep_grid $1/$2"
+            --degradation "$DEG" --out "$OUT/_$2" || fail "sweep_grid $1/$2"
     done
 fi
 
@@ -78,7 +83,8 @@ for sc in scenarios:
         d = pd.read_csv(p, float_precision="round_trip")
         for c in ("alpha", "delta_pct"):
             d[c] = d[c].round(6)
-        extra = [c for c in ("s_in","n_inliers","n_anomalies","n_total") if c in d.columns]
+        extra = [c for c in ("degradation","s_in","n_inliers","n_anomalies","n_total")
+                 if c in d.columns]
         cols = KEY + (extra if merged is None else []) + [c for c in d.columns if c.startswith(f"{bb}_")]
         merged = d[cols] if merged is None else merged.merge(
             d[cols], on=KEY, how="outer", validate="one_to_one")

@@ -19,6 +19,10 @@ source "$(dirname "$0")/_lib.sh"
 source "$(dirname "$0")/_fanout.sh"
 
 N=${N:-9500}
+# Which degradation family's caches to build. One family per run: a cache is
+# the features of DEGRADED images, so each family is its own set of files
+# (elastic keeps the original names; the rest carry the family in the stem).
+DEG=${DEG:-elastic}
 SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
 BACKBONES=${BACKBONES:-"clip inception dinov2"}
 GPUS=${GPUS:-"0 1"}
@@ -36,22 +40,23 @@ SEED=${SEED:-0}
 MAX_ALPHA=${MAX_ALPHA:-0.2}
 CACHE=${CACHE:-./cache}   # inside the repo; gitignored
 
-banner "STAGE 01  feature caches"
+banner "STAGE 01  feature caches ($DEG)"
 
 jobs=(); for sc in $SCENARIOS; do for bb in $BACKBONES; do jobs+=("$sc $bb"); done; done
 mkdir -p "$CACHE"
-log "${#jobs[@]} jobs, n=$N -> $CACHE"
+log "${#jobs[@]} jobs, n=$N, degradation=$DEG -> $CACHE"
 df -h "$CACHE" | tail -1
 
 run_job () {   # $1 = device, $2 = scenario, $3 = backbone
     python tailgen/experiments/cache_features.py --scenario "$2" --backbone "$3" \
         --n "$N" --seed "$SEED" --device "$1" --cache-dir "$CACHE" \
-        --max-alpha "$MAX_ALPHA"
+        --max-alpha "$MAX_ALPHA" --degradation "$DEG"
 }
 
 fanout "$GPUS" "$SLOTS" "$LOG_DIR/lane" "${jobs[@]}"
 
-built=$(glob_count "$CACHE/*_n${N}_*.npz")
+suffix=""; [ "$DEG" = "elastic" ] || suffix="_$DEG"
+built=$(glob_count "$CACHE/*${suffix}_n${N}_*.npz")
 log "$built cache files, $(du -sh "$CACHE" | cut -f1)"
 [ "$built" -ge 1 ] || fail "no caches were written -- see $LOG_DIR/lane_lane*.log"
 

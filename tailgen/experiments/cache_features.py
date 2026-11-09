@@ -55,7 +55,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, REPO)
 
 from tailgen.data.registry import PAIRS, get_dataset
-from tailgen.degradation import default_sigma, degrade_uint8, displacement_pct, s_for_pct
+from tailgen.degradation import default_sigma, degrade, get_family, list_families
 from tailgen.features.extractors import get_extractor, list_extractors
 from tailgen.data.registry import list_pairs
 from tailgen.features.preprocess import CANONICAL_SIZES, canonical_mode_for
@@ -65,8 +65,17 @@ from tailgen.materialize import materialize
 DEFAULT_DELTAS = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
 
 
-def cache_paths(cache_dir: str, scenario: str, backbone: str, n: int, seed: int):
-    stem = os.path.join(cache_dir, f"{scenario}_{backbone}_n{n}_seed{seed}")
+def cache_paths(cache_dir: str, scenario: str, backbone: str, n: int, seed: int,
+                degradation: str = "elastic"):
+    """Paths of the cache for one (scenario, backbone, degradation).
+
+    The elastic family keeps the original stem, so every cache built before the
+    other families existed is still the cache this code looks for. A different
+    degradation is a different set of images and therefore a different file --
+    it is never a new key inside an existing one.
+    """
+    fam = "" if degradation == "elastic" else f"_{degradation}"
+    stem = os.path.join(cache_dir, f"{scenario}_{backbone}{fam}_n{n}_seed{seed}")
     return stem + ".npz", stem + "_meta.json"
 
 
@@ -81,9 +90,12 @@ def main() -> None:
     p.add_argument("--backbone", default="clip", choices=list_extractors(),
                    help="Any registered extractor.")
     p.add_argument("--n", type=int, default=10000, help="Size of Pr and of every Pg.")
-    p.add_argument("--deltas", type=float, nargs="+", default=DEFAULT_DELTAS,
-                   help="Degradation levels to cache, mean warp displacement as %% of "
-                        "image width. Levels already cached are skipped.")
+    p.add_argument("--degradation", default="elastic", choices=list_families(),
+                   help="Which degradation family the delta axis applies.")
+    p.add_argument("--deltas", type=float, nargs="+", default=None,
+                   help="Degradation levels to cache, in the family's own units. "
+                        "Default: that family's registered levels. Levels already "
+                        "cached are skipped.")
     p.add_argument("--max-alpha", type=float, default=0.1,
                    help="Largest contamination the sweep will ask for; sets how many "
                         "anomaly features are stored. Every smaller alpha is a prefix.")
@@ -103,16 +115,16 @@ def main() -> None:
     device = args.device if torch.cuda.is_available() else "cpu"
     os.makedirs(args.cache_dir, exist_ok=True)
     npz_path, meta_path = cache_paths(args.cache_dir, args.scenario, args.backbone,
-                                      args.n, args.seed)
+                                      args.n, args.seed, args.degradation)
+    fam = get_family(args.degradation)
     t0 = time.time()
-    tag = f"[cache {args.scenario}/{args.backbone}@{device}]"
+    tag = f"[cache {args.scenario}/{args.backbone}/{fam.name}@{device}]"
 
     scenario, N = args.scenario, args.n
     size = CANONICAL_SIZES[scenario]
     cmode = canonical_mode_for(scenario, args.canonical_mode)
-    sigma = default_sigma(size)
-    deltas = sorted(set(float(d) for d in args.deltas))
-    s_of = {d: s_for_pct(d, size, sigma) for d in deltas}
+    deltas = sorted(set(float(d) for d in (args.deltas if args.deltas is not None
+                                           else fam.levels)))
     max_anom = int(round(args.max_alpha * N))
 
     # ---- what is already on disk -------------------------------------------
@@ -125,7 +137,8 @@ def main() -> None:
             meta = json.load(open(meta_path))
         # A cache built under different pool settings is not the same cache.
         for key, val in (("split", args.split), ("ood_split", args.ood_split),
-                         ("canonical_mode", cmode), ("size", size)):
+                         ("canonical_mode", cmode), ("size", size),
+                         ("degradation", fam.name)):
             if key in meta and meta[key] != val:
                 raise SystemExit(
                     f"{tag} existing cache has {key}={meta[key]!r}, requested {val!r}. "
@@ -150,8 +163,8 @@ def main() -> None:
         print(f"{tag} arrays complete, meta missing -- rewriting metadata only",
               flush=True)
 
-    print(f"{tag} res={size}/{cmode} sigma={sigma:.2f}px  new deltas={todo}  "
-          f"s_in={[round(s_of[d], 2) for d in todo]}  "
+    print(f"{tag} res={size}/{cmode}  new deltas={todo}  "
+          f"params={[fam.params(d, size) for d in todo]}  "
           f"ref={need_ref} anom={need_anom}", flush=True)
 
     # ---- pools: Pr and the inlier pool disjoint, from one seeded shuffle ----
@@ -210,9 +223,10 @@ def main() -> None:
             # Re-seeding per level HERE would additionally make an appended delta
             # inconsistent with the ones cached earlier.
             g = torch.Generator(device=device).manual_seed(args.seed)
-            warped = degrade_uint8(pool, s_of[d], sigma=sigma, device=device, generator=g)
-            have[dkey(d)] = embed(warped, fe, args.batch_size, device)
-            del warped
+            degraded = degrade(pool, d, family=fam.name, res=size, device=device,
+                               generator=g)
+            have[dkey(d)] = embed(degraded, fe, args.batch_size, device)
+            del degraded
             print(f"{tag} delta={d:g}% embedded ({time.time()-t0:.0f}s)", flush=True)
         del pool
 
@@ -229,20 +243,24 @@ def main() -> None:
     cached_deltas = sorted(float(k[len("deg_"):]) for k in have if k.startswith("deg_"))
     meta = {
         "scenario": scenario, "backbone": args.backbone,
+        "degradation": fam.name, "degradation_unit": fam.unit,
         "model_id": model_id,
         "dim": int(have["ref"].shape[1]), "n": N, "seed": args.seed,
         "split": args.split, "ood_split": args.ood_split,
-        "canonical_mode": cmode, "size": size, "sigma_px": sigma,
-        "sigma_pct_of_width": 100.0 * sigma / size,
+        "canonical_mode": cmode, "size": size,
+        # The warp's smoothing scale is a property of that family alone, and
+        # stage 02 copies it into levels_<scenario>.csv, so it stays where it
+        # was rather than moving into the per-level params.
+        **({"sigma_px": default_sigma(size),
+            "sigma_pct_of_width": 100.0 * default_sigma(size) / size}
+           if fam.name == "elastic" else {}),
         "max_alpha": args.max_alpha, "n_anom": int(len(have["anom"])),
         "checkpoint": ckpt_meta,
         "k": args.k, "batch_size": args.batch_size,
         "deltas": cached_deltas,
         # the degradation axis, same content as the real run's levels_<sc>.csv,
         # so a mis-scaled sweep is visible without opening the arrays
-        "levels": [{"delta_pct": d, "s_in": s_for_pct(d, size, sigma),
-                    "check_pct": displacement_pct(s_for_pct(d, size, sigma), size, sigma)}
-                   for d in cached_deltas],
+        "levels": [{"delta_pct": d, **fam.params(d, size)} for d in cached_deltas],
     }
     with open(meta_path, "w") as fh:
         json.dump(meta, fh, indent=2)

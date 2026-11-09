@@ -46,18 +46,29 @@ import time
 
 import numpy as np
 import pandas as pd
+import sys
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, REPO)
+
+from tailgen.degradation import get_family, list_families
+
 DEFAULT_OUT = os.path.join(REPO, "output", "05_ceilings")
 SCENARIOS = ["ood-faces", "ood-scenes", "attribute-bald", "attribute-glasses", "count-shapes"]
 BACKBONES = ["inception", "clip", "dinov2"]
 
 
-def load_cache(cache_dir: str, scenario: str, backbone: str, n: int, seed: int):
-    """The npz written by tailgen/experiments/cache_features.py, as a dict of arrays."""
-    stem = os.path.join(cache_dir, f"{scenario}_{backbone}_n{n}_seed{seed}")
+def load_cache(cache_dir: str, scenario: str, backbone: str, n: int, seed: int,
+               degradation: str = "elastic"):
+    """The npz written by tailgen/experiments/cache_features.py, as a dict of arrays.
+
+    Same stem rule as cache_features.cache_paths: the elastic family keeps the
+    original name so the paper's caches are still found.
+    """
+    fam = "" if degradation == "elastic" else f"_{degradation}"
+    stem = os.path.join(cache_dir, f"{scenario}_{backbone}{fam}_n{n}_seed{seed}")
     if not os.path.exists(stem + ".npz"):
         raise SystemExit(f"no cache at {stem}.npz\nBuild it first:  ./scripts/01_caches.sh")
     with np.load(stem + ".npz") as z:
@@ -150,7 +161,12 @@ def main() -> None:
                          "ref (standardise on the reference set). The estimate is "
                          "self-contained only for none and fit.")
     ap.add_argument("--splits", type=int, default=3, help="Random splits averaged over.")
-    ap.add_argument("--h", type=float, default=0.5, help="Secant step for D, in delta_pct.")
+    ap.add_argument("--degradation", default="elastic", choices=list_families(),
+                    help="Which degradation family's cache to read.")
+    ap.add_argument("--h", type=float, default=None,
+                    help="Secant step for D, in the family's delta units. Default: "
+                         "that family's level spacing, which is the only step the "
+                         "cache can supply -- D compares two CACHED levels.")
     ap.add_argument("--C", type=float, default=1.0, help="Logistic regression inverse penalty.")
     ap.add_argument("--paired-d", action="store_true",
                     help="Compare the two levels on the SAME images, as the 2026-09-20 "
@@ -169,13 +185,17 @@ def main() -> None:
                     help="Compare the result cell by cell with an existing CSV.")
     args = ap.parse_args()
 
+    fam = get_family(args.degradation)
+    if args.h is None:
+        args.h = fam.step
     os.makedirs(args.out, exist_ok=True)
     rows, t0 = [], time.time()
     cap = args.pool or None
 
     for backbone in args.backbones:
         for sc in args.scenarios:
-            feats = load_cache(args.cache_dir, sc, backbone, args.n, args.seed)
+            feats = load_cache(args.cache_dir, sc, backbone, args.n, args.seed,
+                               args.degradation)
             ref = feats["ref"] if args.prep == "ref" else None
             pos = feats["anom"][:cap]
             deltas = sorted(float(k[4:]) for k in feats if k.startswith("deg_"))
@@ -216,10 +236,11 @@ def main() -> None:
                     null, null_sd = tv(deg[cap:2 * cap], inl, args.splits, args.C,
                                        args.prep, ref, args.fit_frac)
 
-                rows.append({"scenario": sc, "backbone": backbone, "delta_pct": delta,
+                rows.append({"scenario": sc, "backbone": backbone,
+                             "degradation": fam.name, "delta_pct": delta,
                              "G": g, "G_sd": g_sd, "D": d, "D_sd": d_sd,
                              "null": null, "null_sd": null_sd})
-            print(f"[{backbone}/{sc}] {len(deltas)} levels, {len(pos)} vs {len(inl)} "
+            print(f"[{backbone}/{sc}/{fam.name}] {len(deltas)} levels, {len(pos)} vs {len(inl)} "
                   f"per pool, {args.splits} splits, prep={args.prep} "
                   f"({time.time() - t0:.0f}s)", flush=True)
 
