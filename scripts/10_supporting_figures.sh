@@ -39,8 +39,11 @@ for fam in $FAMILIES; do
     # registered levels, so its figure cannot silently be drawn on the warp's
     # axis in the warp's units.
     extra=""; [ "$fam" = "elastic" ] && extra="--deltas $DELTAS"
+    # One subdirectory per family, so the strips group the same way the grids
+    # and the ceilings do.
+    mkdir -p "$DEG_OUT/$fam"
     python tailgen/experiments/degradation_examples.py --degradation "$fam" \
-        --scenarios $SCENARIOS $extra --n_examples "$N" --out "$DEG_OUT" \
+        --scenarios $SCENARIOS $extra --n_examples "$N" --out "$DEG_OUT/$fam" \
         || fail "degradation_examples $fam"
 done
 

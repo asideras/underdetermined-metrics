@@ -28,7 +28,8 @@ BACKBONE = "dinov2"
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "02_underdetermination"))
+    ap.add_argument("--in", dest="inp",
+                    default=os.path.join(REPO, "output", "02_underdetermination", "elastic"))
     ap.add_argument("--out", default=None,
                     help="Default: <in>/main_<backbone>_<rows>x<cols>.png -- the shape "
                          "is part of the name, so it is derived rather than typed.")

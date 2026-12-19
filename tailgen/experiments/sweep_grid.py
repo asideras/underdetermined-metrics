@@ -84,7 +84,8 @@ def main() -> None:
                         f"({' '.join(sorted(METRICS))} as registered at import).")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--cache-dir", default=os.path.join(REPO, "cache"))
-    p.add_argument("--out", default=os.path.join(REPO, "output", "02_underdetermination"))
+    p.add_argument("--out", default=os.path.join(REPO, "output", "02_underdetermination",
+                                                "elastic"))
     args = p.parse_args()
 
     device = args.device if torch.cuda.is_available() else "cpu"

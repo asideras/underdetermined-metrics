@@ -174,7 +174,7 @@ def iso_pairs(df: pd.DataFrame, cols, tol_frac: float = 0.02) -> pd.DataFrame:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--in", dest="inp", default="./output/02_underdetermination")
+    p.add_argument("--in", dest="inp", default="./output/02_underdetermination/elastic")
     p.add_argument("--out", default=None, help="Default: alongside the CSVs.")
     p.add_argument("--metrics", nargs="+", default=None,
                    help="Subset of metric columns, e.g. dinov2_fd clip_fd.")

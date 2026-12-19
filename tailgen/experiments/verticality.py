@@ -65,7 +65,8 @@ def verticality(df: pd.DataFrame, cols, alphas, deltas) -> pd.DataFrame:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "02_underdetermination"))
+    p.add_argument("--in", dest="inp",
+                   default=os.path.join(REPO, "output", "02_underdetermination", "elastic"))
     p.add_argument("--out", default=None, help="Default: alongside the CSVs.")
     p.add_argument("--metrics", nargs="+", default=None)
     p.add_argument("--dpi", type=int, default=130)

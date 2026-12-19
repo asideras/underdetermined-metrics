@@ -9,7 +9,7 @@
 # grid_<scenario>.csv, and draws everything the paper reads off that grid.
 # Seconds to minutes, not hours: the features are already cached.
 #
-# PRODUCES, all under output/02_underdetermination/
+# PRODUCES, all under output/02_underdetermination/<family>/
 #   grid_<scenario>.csv        the grid itself
 #   <scenario>_overview.png    every metric, one figure
 #   verticality.csv            the contour-angle summary
@@ -27,9 +27,10 @@ DEG=${DEG:-elastic}
 SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
 BACKBONES=${BACKBONES:-"clip inception dinov2"}
 METRICS=${METRICS:-"fd prdc mmd"}
-# A non-elastic family writes under its own subdirectory, so the paper's
-# elastic grids and figures are never overwritten by an ablation run.
-if [ "$DEG" = "elastic" ]; then DEG_DIR=$OUT_DIR; else DEG_DIR=$OUT_DIR/$DEG; fi
+# EVERY family writes under its own subdirectory, elastic included. The axis a
+# grid was swept on is then visible from its path alone, and no run can
+# overwrite another family's figures.
+DEG_DIR=$OUT_DIR/$DEG
 mkdir -p "$DEG_DIR"
 OUT=${OUT:-$DEG_DIR}
 FIGS=${FIGS:-$DEG_DIR}     # figures land beside the CSVs they come from

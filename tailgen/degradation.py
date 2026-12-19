@@ -357,7 +357,7 @@ def _apply_jpeg(blk, level, res, device, generator):
 FAMILIES: Dict[str, Family] = {
     "elastic": Family(
         name="elastic",
-        title="elastic warp",
+        title="elastic distortion",
         unit="mean displacement, % of image width",
         unit_short="% of image width",
         axis_suffix="%",
@@ -443,9 +443,14 @@ FAMILIES: Dict[str, Family] = {
     "jpeg": Family(
         name="jpeg",
         title="JPEG compression",
-        unit="quality points below 100 (quality = 100 - delta)",
+        unit="quality points below 100, i.e. % of the quality scale "
+             "(quality = 100 - delta)",
         unit_short="quality points below 100",
-        axis_suffix="",
+        # Printed with a % sign, like every other family's axis label, so the
+        # four strips carry one format. It is honest here because the encoder
+        # quality scale IS 0-100: delta = 80 is 80% of the way down it. The
+        # contour plots keep unit_short, which names the unit outright.
+        axis_suffix="%",
         # quality 100 (identity, not encoded) down to 20 in steps of 10. The
         # axis runs this far down because JPEG spends its bit budget on the low
         # frequencies: on faces at 256 px, quality 50 is still 32.9 dB PSNR,

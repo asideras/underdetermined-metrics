@@ -55,7 +55,7 @@ sys.path.insert(0, REPO)
 
 from tailgen.degradation import get_family, list_families
 
-DEFAULT_OUT = os.path.join(REPO, "output", "05_ceilings")
+DEFAULT_OUT = os.path.join(REPO, "output", "05_ceilings", "elastic")
 SCENARIOS = ["ood-faces", "ood-scenes", "attribute-bald", "attribute-glasses", "count-shapes"]
 BACKBONES = ["inception", "clip", "dinov2"]
 

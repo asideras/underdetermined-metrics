@@ -33,11 +33,13 @@ from tailgen.degradation import list_families, get_family
 # The four the reviewer asked about, in the order the paper reports them.
 FAMILIES = ["elastic", "noise", "blur", "jpeg"]
 
-# The scenarios the new families were run over. attribute-glasses is elastic
-# only, so it is excluded here rather than shown as a column of NaN.
-SCENARIOS = ["ood-faces", "ood-scenes", "attribute-bald", "count-shapes"]
+# All five scenarios: attribute-glasses was added to the three new families on
+# 2026-11-09, so every family now covers the same set as the elastic run.
+SCENARIOS = ["ood-faces", "ood-scenes", "attribute-bald", "attribute-glasses",
+             "count-shapes"]
 SHORT = {"ood-faces": "faces", "ood-scenes": "scenes",
-         "attribute-bald": "bald", "count-shapes": "shapes"}
+         "attribute-bald": "bald", "attribute-glasses": "glasses",
+         "count-shapes": "shapes"}
 BACKBONES = ["inception", "clip", "dinov2"]
 
 
@@ -83,8 +85,8 @@ def d_windows(root: str) -> dict[str, tuple[float, float]]:
 
 
 def fam_dir(stage: str, family: str, root: str) -> str:
-    base = os.path.join(root, "output", stage)
-    return base if family == "elastic" else os.path.join(base, family)
+    """Every family lives in its own subdirectory, elastic included."""
+    return os.path.join(root, "output", stage, family)
 
 
 def ceilings(root: str) -> pd.DataFrame:

@@ -44,8 +44,10 @@ SHORT_M = {"fd": "FD", "mmd": "MMD", "precision": "Precision", "density": "Densi
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--in", dest="inp", default=os.path.join(REPO, "output", "02_underdetermination"))
-    ap.add_argument("--out", default=os.path.join(REPO, "output", "02_underdetermination", "verticality_main.png"))
+    ap.add_argument("--in", dest="inp",
+                    default=os.path.join(REPO, "output", "02_underdetermination", "elastic"))
+    ap.add_argument("--out", default=os.path.join(REPO, "output", "02_underdetermination",
+                                                  "elastic", "verticality_main.png"))
     ap.add_argument("--drop", nargs="+", default=DROP)
     ap.add_argument("--drop-metrics", nargs="+", default=[],
                     help="Metric names (no backbone prefix) to leave out entirely.")

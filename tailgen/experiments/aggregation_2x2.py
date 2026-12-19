@@ -220,7 +220,8 @@ def main() -> None:
                         "after its L2 step. Off by default: a per-dimension "
                         "rescaling changes which points are in the tail, and the "
                         "aggregation claim is cleaner on plain normalised features.")
-    p.add_argument("--grid-in", default=os.path.join(REPO, "output", "02_underdetermination"),
+    p.add_argument("--grid-in", default=os.path.join(REPO, "output", "02_underdetermination",
+                                                    "elastic"),
                    help="The FINISHED sweep, for the dinov2_fd column. Not recomputed.")
     p.add_argument("--cache-dir", default=os.environ.get(
         "TAILGEN_CACHE", os.path.join(REPO, "cache")))

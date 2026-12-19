@@ -38,7 +38,8 @@ BACKBONES=${BACKBONES:-"inception clip dinov2"}
 # otherwise look for all five and stop on the first missing cache.
 SCENARIOS=${SCENARIOS:-"ood-faces ood-scenes attribute-bald attribute-glasses count-shapes"}
 CACHE=${CACHE:-./cache}
-if [ "$DEG" = "elastic" ]; then DEG_DIR=$OUT_DIR; else DEG_DIR=$OUT_DIR/$DEG; fi
+# Every family under its own subdirectory, elastic included.
+DEG_DIR=$OUT_DIR/$DEG
 mkdir -p "$DEG_DIR"
 OUT=${OUT:-$DEG_DIR}
 

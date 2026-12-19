@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plot_underdetermination as P
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_DIR = os.path.join(REPO, "output", "05_ceilings")
+DEFAULT_DIR = os.path.join(REPO, "output", "05_ceilings", "elastic")
 
 
 def build(df: pd.DataFrame, lo: float, hi: float) -> pd.DataFrame:

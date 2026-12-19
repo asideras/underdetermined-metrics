@@ -22,7 +22,7 @@ source "$(dirname "$0")/_lib.sh"
 N=${N:-9500}
 TAU=${TAU:-0.10}          # the tau drawn in Figure A; Figure B sweeps the rest
 CACHE=${CACHE:-./cache}
-GRID_IN=${GRID_IN:-$REPO/output/02_underdetermination}   # the finished sweep
+GRID_IN=${GRID_IN:-$REPO/output/02_underdetermination/elastic}  # the finished sweep
 OUT=${OUT:-$OUT_DIR}
 FIGS=${FIGS:-$OUT_DIR}
 
